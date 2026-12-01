@@ -1,0 +1,36 @@
+task: Detection
+
+evaluator:
+  type: CocoEvaluator
+  iou_types: ['bbox', ]
+
+num_classes: 8
+remap_mscoco_category: False
+
+train_dataloader:
+  dataset:
+    type: CocoDetection
+    img_folder: __DATA_ROOT__/train/images
+    ann_file: __DATA_ROOT__/annotations/train.json
+    return_masks: False
+    transforms:
+      type: Compose
+      ops:
+        - {type: RandomHorizontalFlip, p: 0.5}
+        - {type: RandomResize, sizes: [480, 512, 544, 576, 608, 640, 640, 640, 672, 704, 736, 768, 800], max_size: 1333}
+  shuffle: True
+  total_batch_size: 64
+  num_workers: 8
+
+val_dataloader:
+  dataset:
+    type: CocoDetection
+    img_folder: __DATA_ROOT__/val/images
+    ann_file: __DATA_ROOT__/annotations/val.json
+    return_masks: False
+    transforms:
+      type: Compose
+      ops: []
+  shuffle: False
+  total_batch_size: 64
+  num_workers: 8

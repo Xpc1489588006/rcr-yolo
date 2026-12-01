@@ -1,0 +1,45 @@
+% TABLE IIb: 非YOLO系列方法对比（单种子s0，300轮统一协议）
+% ---------------------------------------------------------------
+% 状态：骨架，数值由非YOLO对比实验产出后回填。
+% 数据来源：
+%   Val/Hard 指标  -> slurm/det_predict.sh（mmdet test --format-only /
+%                     cfg/det/rtdetr_export.py -> tools/convert_coco_results.py
+%                     -> eval_hard.py --pred-json，与YOLO系列同一Hard v2协议）
+%   Params/GFLOPs  -> tools/benchmark_det.py（与tools/model_stats.py同口径，
+%                     RTX 4090 FP32 batch=1，640x640）
+% 参照行（baseline-yolo11n / ab4-rcr-fb）数值已从 verified_metrics 填入。
+% 回填后在 paper_english.tex 的 Comparison 小节并入表格并改写 Limitations。
+% ---------------------------------------------------------------
+
+\begin{table*}[t]
+\centering
+\caption{非YOLO系列检测器对比（单种子s0，300轮统一训练协议：batch=64、640$\times$640、统一数据与评估协议；优化器采用各框架官方配方并注明）}
+\label{tab:non_yolo_comparison}
+\begin{tabular}{l|cc|ccc|c}
+\hline
+\multirow{2}{*}{\textbf{模型}} & \multicolumn{2}{c|}{\textbf{模型复杂度}} & \multicolumn{3}{c|}{\textbf{检测精度}} & \textbf{推理性能} \\
+& Params(M) & GFLOPs & Val AP50 & \textbf{Val AP50-95} & \textbf{Hard AP50-95} & FPS \\
+\hline
+\hline
+\multicolumn{7}{l}{\textit{非YOLO系列（本工作统一协议训练）}} \\
+\hline
+Faster R-CNN (R50-FPN) \cite{ren2015faster} & -- & -- & -- & -- & -- & -- \\
+FCOS (R50-FPN) \cite{tian2019fcos} & -- & -- & -- & -- & -- & -- \\
+RT-DETR-R18 \cite{zhao2023rtdetr} & -- & -- & -- & -- & -- & -- \\
+\hline
+\multicolumn{7}{l}{\textit{参照（同协议YOLO系列，源自TABLE II）}} \\
+\hline
+baseline-yolo11n & 2.60 & 6.55 & 0.5082 & 0.3310 & 0.3219 & 150 \\
+\textbf{ab4-rcr-fb (ours)} & \textbf{3.17} & 7.66 & \textbf{0.5179} & \textbf{0.3433} & \textbf{0.3343} & 97 \\
+\hline
+\end{tabular}
+\begin{tablenotes}
+\small
+\item \textbf{范式覆盖}：两阶段（Faster R-CNN）、单阶段anchor-free（FCOS）、端到端Transformer（RT-DETR-R18，CVPR 2024实时检测器），三类主流检测范式各占一个席位。
+\item \textbf{统一协议}：与YOLO对比完全相同的数据划分（COCO-indoor 8:2）、300轮上限、batch 64、640$\times$640输入、单种子s0=42；早期停止等价设置（mmdet EarlyStoppingHook patience=50 对齐Ultralytics patience=50；RT-DETR为官方无早停的300轮完整训练）。
+\item \textbf{框架官方优化器}：mmdet两方法SGD lr=0.08（官方batch-16标定0.02按线性缩放规则放大至batch 64）+余弦衰减至1\%；RT-DETR AdamW lr=0.0001（官方分层参数组）+MultiStepLR（300轮协议下衰减点250）。输入处理：mmdet侧采用与Ultralytics一致的letterbox（114灰填充），RT-DETR沿用官方多尺度训练。
+\item \textbf{评估公平性}：所有方法预测导出为标准COCO结果json后经统一转换器进入同一Hard v2评估器（dump-reload逐位一致回归测试：tests/test\_predjson\_regression.py）。
+\item \textbf{FPS}：RTX 4090，FP32，batch=1，640$\times$640（tools/benchmark\_det.py，与YOLO侧tools/model\_stats.py同配方）。
+\item \textbf{预期叙事}：三类非YOLO方法在精度上限上与RCR-YOLO可比或略高，但参数量大一个数量级（20--42M vs 3.17M）、FPS低数倍；RCR-YOLO在精度-效率帕累托前沿上保持优势，且在困难场景（Hard协议、拥挤子集）上仍具竞争力。
+\end{tablenotes}
+\end{table*}

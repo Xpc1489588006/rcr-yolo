@@ -1,0 +1,119 @@
+#!/bin/bash
+#SBATCH --job-name=det_cmp
+#SBATCH --partition=p3
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=8
+#SBATCH --gres=gpu:1
+#SBATCH --mem=64G
+#SBATCH --time=96:00:00
+#SBATCH --output=logs/det_train_%x_%A_%a.out
+#SBATCH --error=logs/det_train_%x_%A_%a.err
+
+# Non-YOLO comparison arm -- unified 300-epoch protocol on coco_indoor.
+#   MODEL=frcnn|fcos|rtdetr  SEED=SLURM_ARRAY_TASK_ID (0/1/2 = s0/s1/s2)
+#
+# Smoke test (1 epoch) before committing to 300:
+#   sbatch -p p3 -w control03 --gres=gpu:NVIDIA_A40:1 --cpus-per-task=8 \
+#     --mem=64G --time=02:00:00 --array=0 \
+#     --export=ALL,MODEL=frcnn,MAX_EPOCHS=1 slurm/det_train.sh
+#
+# Full runs (s0 first; add seeds after sanity-checking):
+#   sbatch -p p3 -w control03 --gres=gpu:NVIDIA_A40:1 --array=0 \
+#     --export=ALL,MODEL=frcnn slurm/det_train.sh
+#   sbatch ... --export=ALL,MODEL=fcos  slurm/det_train.sh
+#   sbatch ... --export=ALL,MODEL=rtdetr slurm/det_train.sh
+#
+# After all three models finish, export + evaluate: slurm/det_predict.sh
+set -o pipefail
+
+PROJECT_ROOT="${SLURM_SUBMIT_DIR}"
+cd "$PROJECT_ROOT" || exit 1
+
+MODEL="${MODEL:-frcnn}"
+SEED="${SLURM_ARRAY_TASK_ID:-0}"
+NAME="${MODEL}-s${SEED}"
+PROJECT="${PROJECT_ROOT}/runs/det"
+DATA="${DATA:-datasets/coco_indoor/coco_indoor.yaml}"
+DATA_ROOT="$(cd "$(dirname "$DATA")" && pwd)"
+RTDETR_REPO="${RTDETR_REPO:-$HOME/src/RT-DETR}"
+MAX_EPOCHS="${MAX_EPOCHS:-300}"   # 1 for the smoke test
+
+echo "============================================"
+echo "  Non-YOLO comparison - MODEL=${MODEL} seed=${SEED}"
+echo "============================================"
+echo "GPU:   $(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null || scontrol show job "$SLURM_JOB_ID" | grep -o 'gres=[^ ]*')"
+echo "Job:   ${SLURM_JOB_ID} (array ${SEED})"
+echo "Data:  ${DATA}"
+echo "Start: $(date '+%Y-%m-%d %H:%M:%S')"
+echo "============================================"
+
+mkdir -p logs "$PROJECT"
+
+source "$(conda info --base)/etc/profile.d/conda.sh" 2>/dev/null
+conda activate det_cmp 2>/dev/null || { echo "ERROR: conda env det_cmp missing (run slurm/det_env_setup.sh)"; exit 3; }
+
+if [ ! -f "$DATA" ]; then
+    echo "ERROR: data yaml not found: $DATA"
+    exit 1
+fi
+grep -q "^path: $DATA_ROOT$" "$DATA" || sed -i "s|^path: .*|path: $DATA_ROOT|" "$DATA"
+
+# COCO annotations for mmdet/RT-DETR (category_id = 1 + YOLO class index)
+if [ ! -f "$DATA_ROOT/annotations/train.json" ]; then
+    python tools/build_coco_ann_from_yolo.py --data "$DATA" --splits train val
+fi
+
+WORKDIR="$PROJECT/$NAME"
+if [ -f "$WORKDIR/.done" ]; then
+    echo "[$NAME] already complete (.done), skipping"
+    exit 0
+fi
+RESUME_FLAG=""
+if [ "${RESUME:-0}" = "1" ]; then
+    RESUME_FLAG="--resume"
+    echo "[$NAME] resuming"
+fi
+
+case "$MODEL" in
+frcnn)  CFG="cfg/det/faster_rcnn_r50_fpn_indoor.py" ;;
+fcos)   CFG="cfg/det/fcos_r50_fpn_indoor.py" ;;
+rtdetr) ;;
+*) echo "ERROR: MODEL must be frcnn|fcos|rtdetr (got $MODEL)"; exit 2 ;;
+esac
+
+if [ "$MODEL" = "rtdetr" ]; then
+    # stage our yml into the official repo (placeholders -> absolute paths)
+    if [ ! -d "$RTDETR_REPO" ]; then
+        git clone --depth 1 https://github.com/lyuwenyu/RT-DETR.git "$RTDETR_REPO"
+    fi
+    mkdir -p "$RTDETR_REPO/rtdetr_pytorch/configs/dataset"
+    sed "s|__DATA_ROOT__|$DATA_ROOT|g" \
+        cfg/det/rtdetr_r18_indoor/indoor_detection.yml \
+        > "$RTDETR_REPO/rtdetr_pytorch/configs/dataset/indoor_detection.yml"
+    cp cfg/det/rtdetr_r18_indoor/rtdetr_r18vd_indoor.yml \
+        "$RTDETR_REPO/rtdetr_pytorch/configs/rtdetr/"
+    cd "$RTDETR_REPO/rtdetr_pytorch" || exit 1
+    python "$PROJECT_ROOT/cfg/det/rtdetr_train.py" \
+        --config configs/rtdetr/rtdetr_r18vd_indoor.yml \
+        --seed "$SEED" --output-dir "$WORKDIR" --use-amp \
+        ${RESUME_FLAG:+"--resume" "$WORKDIR/last.pth"}
+    TRAIN_STATUS=$?
+else
+    # mmdet arm: epochs configurable for the smoke run, seed via cfg-options
+    mmdet train "$CFG" \
+        --work-dir "$WORKDIR" $RESUME_FLAG \
+        --cfg-options train_cfg.max_epochs="$MAX_EPOCHS" \
+                      param_scheduler.1.T_max="$MAX_EPOCHS" \
+                      param_scheduler.1.end="$MAX_EPOCHS" \
+                      randomness.seed="$SEED"
+    TRAIN_STATUS=$?
+fi
+
+if [ "$TRAIN_STATUS" -eq 0 ]; then
+    touch "$WORKDIR/.done"
+    echo "[$NAME] completed successfully"
+else
+    echo "[$NAME] failed with exit code $TRAIN_STATUS"
+fi
+exit "$TRAIN_STATUS"

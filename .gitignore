@@ -34,3 +34,4 @@ __pycache__/
 
 # large figures exceed GitHub 100MB limit, keep local only
 *.tiff
+temp/

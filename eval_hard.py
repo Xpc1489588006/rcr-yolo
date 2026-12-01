@@ -21,9 +21,23 @@ v1 blocks (no such token) are purged by the shell script and re-evaluated.
 Usage:
     python eval_hard.py --weights runs/rcr/mrfelcrb/weights/best.pt \
                         --data datasets/coco_indoor/coco_indoor.yaml
+
+Framework-agnostic JSON modes (for the non-YOLO comparison arm):
+    # dump YOLO predictions to the evaluator-native json, then re-evaluate
+    # from that json -- both paths must produce identical numbers (checked
+    # by tests/test_predjson_regression.py):
+    python eval_hard.py --weights X.pt --data Y.yaml --dump-json preds.evaljson
+    python eval_hard.py --pred-json preds.evaljson --data Y.yaml
+
+The json stores image stem / 0-based class / xyxy box / score, so predictions
+from ANY detector (converted from standard COCO results via
+tools/convert_coco_results.py) go through the identical Hard protocol.
+--pred-json runs WITHOUT importing ultralytics, i.e. it can be executed
+inside the plain mmdetection / RT-DETR comparison environment.
 """
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -31,11 +45,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from rcr.ultralytics_patch import register_rcr_modules  # noqa: E402
-
-register_rcr_modules()
-
-from ultralytics import YOLO  # noqa: E402
+# NOTE: ultralytics + the RCR module patch are imported lazily inside main()
+# so that --pred-json can run in a bare mmdetection / RT-DETR environment.
 
 SIZE_BOUNDS = {"s": (0.0, 32**2), "m": (32**2, 96**2), "l": (96**2, np.inf)}
 CROWD_BOUNDS = {"free": (0.0, 0.1), "partial": (0.1, 0.5), "heavy": (0.5, 1.01)}
@@ -286,9 +297,55 @@ def coco_crosscheck(gt, preds):
         return None
 
 
+def dump_pred_json(path, stems, preds):
+    """Write predictions to the evaluator-native json (float-exact).
+
+    Format: {"images": [sorted stems],
+             "detections": [{"stem", "score", "category" (0-based),
+                             "bbox" (xyxy, float-exact)}]}.
+    Used for the dump->reload regression check and, via
+    tools/convert_coco_results.py, as the target format for non-YOLO
+    detectors' COCO results.
+    """
+    doc = {
+        "images": sorted(stems),
+        "detections": [
+            {"stem": s, "score": float(c), "category": int(k),
+             "bbox": [float(v) for v in b]}
+            for s, c, k, b in preds
+        ],
+    }
+    Path(path).write_text(json.dumps(doc))
+    print(f"predictions dumped: {path} ({len(preds)} detections)")
+
+
+def load_pred_json(path, expected_stems=None):
+    """Read an evaluator-native prediction json back as ``preds``."""
+    doc = json.loads(Path(path).read_text())
+    preds = [
+        (d["stem"], float(d["score"]), int(d["category"]),
+         np.asarray(d["bbox"], dtype=np.float64))
+        for d in doc["detections"]
+    ]
+    if expected_stems is not None:
+        missing = sorted(set(expected_stems) - set(doc["images"]))
+        extra = sorted(set(doc["images"]) - set(expected_stems))
+        if missing or extra:
+            print(f"[warn] json image set mismatch vs GT: "
+                  f"{len(missing)} missing, {len(extra)} extra")
+    return preds
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--weights", required=True)
+    ap.add_argument("--weights", default=None,
+                    help="YOLO/RCR checkpoint (omit when using --pred-json)")
+    ap.add_argument("--pred-json", default=None,
+                    help="evaluate predictions from an evaluator-native json "
+                         "instead of running inference (no ultralytics needed)")
+    ap.add_argument("--dump-json", default=None,
+                    help="after inference, dump predictions to this json "
+                         "(evaluator-native format)")
     ap.add_argument("--data", required=True)
     ap.add_argument("--imgsz", type=int, default=640)
     ap.add_argument("--device", default="0")
@@ -299,6 +356,9 @@ def main():
                     help="skip the pycocotools COCOeval cross-check")
     args = ap.parse_args()
 
+    if bool(args.pred_json) == bool(args.weights):
+        ap.error("exactly one of --weights or --pred-json is required")
+
     if args.name and args.out and Path(args.out).exists():
         marker = f"===== {args.name} ====="
         txt = Path(args.out).read_text()
@@ -307,26 +367,35 @@ def main():
             print(f"[{args.name}] already evaluated (protocol v2), skipping")
             sys.exit(0)
 
-    model = YOLO(args.weights)
     gt = load_gt(args.data)
 
-    preds = []  # (stem, conf, cls, xyxy)
-    import yaml
-    d = yaml.safe_load(Path(args.data).read_text())
-    root = Path(d["path"])
-    if not root.exists():
-        root = Path(args.data).resolve().parent / d["path"]
-    img_dir = root / d.get("val", "val/images")
-    for stem in gt:
-        for ext in (".jpg", ".jpeg", ".png", ".bmp"):
-            p = img_dir / (stem + ext)
-            if p.exists():
-                break
-        else:
-            continue
-        r = model.predict(str(p), imgsz=args.imgsz, conf=args.conf, device=args.device, verbose=False)[0]
-        for box, conf, cls in zip(r.boxes.xyxy.cpu().numpy(), r.boxes.conf.cpu().numpy(), r.boxes.cls.cpu().numpy()):
-            preds.append((stem, float(conf), int(cls), box))
+    if args.pred_json:
+        preds = load_pred_json(args.pred_json, expected_stems=gt.keys())
+    else:
+        from rcr.ultralytics_patch import register_rcr_modules
+        register_rcr_modules()
+        from ultralytics import YOLO
+
+        model = YOLO(args.weights)
+        preds = []  # (stem, conf, cls, xyxy)
+        import yaml
+        d = yaml.safe_load(Path(args.data).read_text())
+        root = Path(d["path"])
+        if not root.exists():
+            root = Path(args.data).resolve().parent / d["path"]
+        img_dir = root / d.get("val", "val/images")
+        for stem in gt:
+            for ext in (".jpg", ".jpeg", ".png", ".bmp"):
+                p = img_dir / (stem + ext)
+                if p.exists():
+                    break
+            else:
+                continue
+            r = model.predict(str(p), imgsz=args.imgsz, conf=args.conf, device=args.device, verbose=False)[0]
+            for box, conf, cls in zip(r.boxes.xyxy.cpu().numpy(), r.boxes.conf.cpu().numpy(), r.boxes.cls.cpu().numpy()):
+                preds.append((stem, float(conf), int(cls), box))
+        if args.dump_json:
+            dump_pred_json(args.dump_json, gt.keys(), preds)
 
     sweep = np.round(np.arange(0.5, 0.951, 0.05), 2)
     overall, n_all = evaluate(gt, preds, sweep)
