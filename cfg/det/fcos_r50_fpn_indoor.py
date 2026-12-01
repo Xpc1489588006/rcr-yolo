@@ -55,7 +55,6 @@ model = dict(
         strides=[4, 8, 16, 32, 64],
         norm_on_bbox=True,
         centerness_on_reg=True,
-        dcn_on_last_stage=False,
         loss_cls=dict(
             type='FocalLoss',
             use_sigmoid=True,
