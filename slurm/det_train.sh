@@ -14,7 +14,7 @@
 #   MODEL=frcnn|fcos|rtdetr  SEED=SLURM_ARRAY_TASK_ID (0/1/2 = s0/s1/s2)
 #
 # Optional 24GB-GPU (control06 RTX 4090) fallbacks; unset = unified protocol:
-#   BATCH=16            rtdetr only: official total_batch_size (AdamW lr 1e-4
+#   BATCH=16            rtdetr: training batch_size (AdamW lr 1e-4
 #                       is calibrated for 16, so lr stays); mmdet: physical batch
 #   ACCUM=2             mmdet only: gradient accumulation steps, so
 #                       BATCH=32 ACCUM=2 == effective batch 64 with unchanged lr
@@ -50,6 +50,11 @@ RTDETR_REPO="${RTDETR_REPO:-$HOME/src/RT-DETR}"
 # torchvision 0.16 / mmcv 2.1.0 stack; the 2024 code is the R18 paper recipe.
 RTDETR_REF="${RTDETR_REF:-}"
 MAX_EPOCHS="${MAX_EPOCHS:-300}"   # 1 for the smoke test
+export MAX_EPOCHS  # rtdetr_train.py overrides the official YAML's epoches
+# Short trials must not write a completion sentinel into a formal run.
+if [ "$MAX_EPOCHS" != "300" ]; then
+    NAME="${NAME}-e${MAX_EPOCHS}"
+fi
 BATCH="${BATCH:-}"                # see header: 24GB fallback, unset = config default
 ACCUM="${ACCUM:-}"               # mmdet gradient accumulation steps
 
@@ -66,8 +71,8 @@ echo "============================================"
 mkdir -p logs "$PROJECT"
 
 source "$(conda info --base)/etc/profile.d/conda.sh" 2>/dev/null
-# the RT-DETR arm lives in its own env (torch 2.2 / torchvision 0.17 for the
-# official repo's datapoints dependency); the mmdet arms stay on det_cmp
+# RT-DETR uses torch 2.0.1 / torchvision 0.15.2 for the official beta transforms;
+# the mmdet arms stay on det_cmp.
 ENV_NAME="$([ "$MODEL" = "rtdetr" ] && echo det_rtdet || echo det_cmp)"
 conda activate "$ENV_NAME" 2>/dev/null || { echo "ERROR: conda env $ENV_NAME missing (run slurm/det_env_setup.sh / slurm/det_env_rtdet.sh)"; exit 3; }
 
@@ -103,6 +108,11 @@ if [ ! -f "$DATA_ROOT/annotations/val.json" ]; then
         python tools/build_coco_ann_from_yolo.py --data "$DATA" --splits train val
     fi
     flock -u 9
+fi
+
+if [ "$MODEL" = "rtdetr" ]; then
+    python tools/prepare_rtdetr_annotations.py --data-root "$DATA_ROOT" \
+        || { echo "ERROR: RT-DETR annotation preparation failed"; exit 6; }
 fi
 
 WORKDIR="$PROJECT/$NAME"
@@ -147,7 +157,7 @@ if [ "$MODEL" = "rtdetr" ]; then
     if [ -n "$BATCH" ]; then
         sed -e "s|__DATA_ROOT__|$DATA_ROOT|g" \
             -e "s|__NUM_CLASSES__|$NUM_CLASSES|g" \
-            -e "s|total_batch_size: 64|total_batch_size: $BATCH|g" \
+            -e "s|batch_size: 64|batch_size: $BATCH|g" \
             cfg/det/rtdetr_r18_indoor/indoor_detection.yml \
             > "$RTDETR_REPO/rtdetr_pytorch/configs/dataset/indoor_detection.yml"
     else

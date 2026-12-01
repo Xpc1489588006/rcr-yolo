@@ -1,4 +1,4 @@
-task: Detection
+task: detection
 
 evaluator:
   type: CocoEvaluator
@@ -8,29 +8,31 @@ num_classes: __NUM_CLASSES__
 remap_mscoco_category: False
 
 train_dataloader:
+  type: DataLoader
   dataset:
     type: CocoDetection
-    img_folder: __DATA_ROOT__/train/images
-    ann_file: __DATA_ROOT__/annotations/train.json
+    # COCO file_name already includes train/images/ or val/images/.
+    img_folder: __DATA_ROOT__
+    ann_file: __DATA_ROOT__/annotations/rtdetr/train.json
     return_masks: False
     transforms:
       type: Compose
-      ops:
-        - {type: RandomHorizontalFlip, p: 0.5}
-        - {type: RandomResize, sizes: [480, 512, 544, 576, 608, 640, 640, 640, 672, 704, 736, 768, 800], max_size: 1333}
+      # Keep the official dataloader.yml ops, including tensor conversion,
+      # sanitization and normalized cxcywh boxes required by SetCriterion.
   shuffle: True
-  total_batch_size: 64
+  batch_size: 64
   num_workers: 8
 
 val_dataloader:
+  type: DataLoader
   dataset:
     type: CocoDetection
-    img_folder: __DATA_ROOT__/val/images
-    ann_file: __DATA_ROOT__/annotations/val.json
+    img_folder: __DATA_ROOT__
+    ann_file: __DATA_ROOT__/annotations/rtdetr/val.json
     return_masks: False
     transforms:
       type: Compose
-      ops: []
+      # Keep the official resize / tensor / dtype conversion ops.
   shuffle: False
-  total_batch_size: 64
+  batch_size: 8
   num_workers: 8

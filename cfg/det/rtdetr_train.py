@@ -6,12 +6,13 @@ jobs. YAMLConfig(cfg_path, **kwargs) merges kwargs into the yaml dict, so we
 pass output_dir through there and seed the RNGs ourselves before the solver
 is constructed (module import order of the official repo is preserved).
 
-Usage (det_cmp env, cwd = RT-DETR/rtdetr_pytorch):
+Usage (det_rtdet env, cwd = RT-DETR/rtdetr_pytorch):
     python <this_repo>/cfg/det/rtdetr_train.py \
         --config configs/rtdetr/rtdetr_r18vd_indoor.yml \
         --seed 0 --output-dir /abs/path/runs_det/rtdetr-s0 --use-amp
 Resume (the official engine writes last.pth into --output-dir):
     ... --resume /abs/path/runs_det/rtdetr-s0/last.pth
+Set MAX_EPOCHS=1 for a one-epoch smoke run; otherwise keep the YAML schedule.
 """
 import argparse
 import os
@@ -41,6 +42,11 @@ def main():
     dist.init_distributed()
 
     kwargs = {}
+    if "MAX_EPOCHS" in os.environ:
+        max_epochs = int(os.environ["MAX_EPOCHS"])
+        if max_epochs < 1:
+            ap.error("MAX_EPOCHS must be positive")
+        kwargs["epoches"] = max_epochs  # spelling used by the official repo
     if args.output_dir:
         kwargs["output_dir"] = args.output_dir
     if args.use_amp:
@@ -54,6 +60,16 @@ def main():
     print(f"[rtdetr_train] seed={args.seed} output_dir={args.output_dir}")
 
     cfg = YAMLConfig(args.config, resume=args.resume, **kwargs)
+    required = ("task", "model", "criterion", "postprocessor",
+                "train_dataloader", "val_dataloader")
+    missing = [key for key in required if key not in cfg.yaml_cfg]
+    if missing:
+        raise ValueError(
+            f"{args.config}: missing {missing}; RT-DETR inheritance uses "
+            "'__include__', not 'include'")
+    if cfg.yaml_cfg["task"] not in TASKS:
+        raise ValueError(f"Unknown task {cfg.yaml_cfg['task']!r}; expected {list(TASKS)}")
+    print(f"[rtdetr_train] epoches={cfg.yaml_cfg['epoches']}", flush=True)
     solver = TASKS[cfg.yaml_cfg["task"]](cfg)
     solver.fit()
 
