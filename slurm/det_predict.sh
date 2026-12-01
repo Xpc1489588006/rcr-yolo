@@ -53,7 +53,8 @@ echo "  Non-YOLO eval - MODEL=${MODEL} seed=${SEED}"
 echo "============================================"
 
 source "$(conda info --base)/etc/profile.d/conda.sh" 2>/dev/null
-conda activate det_cmp 2>/dev/null || { echo "ERROR: conda env det_cmp missing"; exit 3; }
+ENV_NAME="$([ "$MODEL" = "rtdetr" ] && echo det_rtdet || echo det_cmp)"
+conda activate "$ENV_NAME" 2>/dev/null || { echo "ERROR: conda env $ENV_NAME missing"; exit 3; }
 
 case "$MODEL" in
 frcnn)  CFG="cfg/det/faster_rcnn_r50_fpn_indoor.py" ;;

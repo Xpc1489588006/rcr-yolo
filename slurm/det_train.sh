@@ -66,7 +66,10 @@ echo "============================================"
 mkdir -p logs "$PROJECT"
 
 source "$(conda info --base)/etc/profile.d/conda.sh" 2>/dev/null
-conda activate det_cmp 2>/dev/null || { echo "ERROR: conda env det_cmp missing (run slurm/det_env_setup.sh)"; exit 3; }
+# the RT-DETR arm lives in its own env (torch 2.2 / torchvision 0.17 for the
+# official repo's datapoints dependency); the mmdet arms stay on det_cmp
+ENV_NAME="$([ "$MODEL" = "rtdetr" ] && echo det_rtdet || echo det_cmp)"
+conda activate "$ENV_NAME" 2>/dev/null || { echo "ERROR: conda env $ENV_NAME missing (run slurm/det_env_setup.sh / slurm/det_env_rtdet.sh)"; exit 3; }
 
 if [ ! -f "$DATA" ]; then
     echo "ERROR: data yaml not found: $DATA"
