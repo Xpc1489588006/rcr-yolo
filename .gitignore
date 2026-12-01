@@ -37,5 +37,5 @@ __pycache__/
 temp/
 
 # generated read_base() target for the non-YOLO mmdet configs (slurm scripts)
-cfg/det/.base_indoor.py
-cfg/det/.base_indoor.py.*
+cfg/det/base_indoor.py
+cfg/det/base_indoor.py.*

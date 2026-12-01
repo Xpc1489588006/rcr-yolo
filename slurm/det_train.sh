@@ -76,9 +76,10 @@ grep -q "^path: $DATA_ROOT$" "$DATA" || sed -i "s|^path: .*|path: $DATA_ROOT|" "
 
 # Dataset metadata for the mmdet configs: mmengine forbids plain `import` in
 # config files, so the YOLO yaml's names + root are materialized here and the
-# configs pull them in via `with read_base(): from .base_indoor import ...`.
+# configs pull them in via `with read_base(): from .base_indoor import ...`
+# (mmengine resolves `.base_indoor` to <config dir>/base_indoor.py).
 # Written per-process then renamed so concurrent array members never interleave.
-python - "$DATA" > "cfg/det/.base_indoor.py.$$" <<'EOF'
+python - "$DATA" > "cfg/det/base_indoor.py.$$" <<'EOF'
 import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
 root = d['path'].rstrip('/') + '/'
@@ -86,8 +87,8 @@ print(f"data_root = {root!r}")
 print(f"classes = {tuple(d['names'])!r}")
 print(f"num_classes = {len(d['names'])}")
 EOF
-mv -f "cfg/det/.base_indoor.py.$$" cfg/det/.base_indoor.py
-echo "[$NAME] dataset meta: $(tail -1 cfg/det/.base_indoor.py) root=$DATA_ROOT"
+mv -f "cfg/det/base_indoor.py.$$" cfg/det/base_indoor.py
+echo "[$NAME] dataset meta: $(tail -1 cfg/det/base_indoor.py) root=$DATA_ROOT"
 
 # COCO annotations for mmdet/RT-DETR (category_id = 1 + YOLO class index).
 # Double-checked flock: array members start together and must not race the

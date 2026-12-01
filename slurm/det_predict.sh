@@ -38,7 +38,7 @@ RTDETR_REPO="${RTDETR_REPO:-$HOME/src/RT-DETR}"
 OUT_FILE="${OUT_FILE:-$PROJECT_ROOT/logs/det_hard_eval.txt}"
 
 # regenerate the read_base() target for the mmdet configs (same as det_train.sh)
-python - "$DATA" > "cfg/det/.base_indoor.py.$$" <<'EOF'
+python - "$DATA" > "cfg/det/base_indoor.py.$$" <<'EOF'
 import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
 root = d['path'].rstrip('/') + '/'
@@ -46,7 +46,7 @@ print(f"data_root = {root!r}")
 print(f"classes = {tuple(d['names'])!r}")
 print(f"num_classes = {len(d['names'])}")
 EOF
-mv -f "cfg/det/.base_indoor.py.$$" cfg/det/.base_indoor.py
+mv -f "cfg/det/base_indoor.py.$$" cfg/det/base_indoor.py
 
 echo "============================================"
 echo "  Non-YOLO eval - MODEL=${MODEL} seed=${SEED}"
