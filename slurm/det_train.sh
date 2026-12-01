@@ -13,6 +13,13 @@
 # Non-YOLO comparison arm -- unified 300-epoch protocol on coco_indoor.
 #   MODEL=frcnn|fcos|rtdetr  SEED=SLURM_ARRAY_TASK_ID (0/1/2 = s0/s1/s2)
 #
+# Optional 24GB-GPU (control06 RTX 4090) fallbacks; unset = unified protocol:
+#   BATCH=16            rtdetr only: official total_batch_size (AdamW lr 1e-4
+#                       is calibrated for 16, so lr stays); mmdet: physical batch
+#   ACCUM=2             mmdet only: gradient accumulation steps, so
+#                       BATCH=32 ACCUM=2 == effective batch 64 with unchanged lr
+#   On a 48GB A40 (control03) leave both unset -- every arm runs a true batch 64.
+#
 # Smoke test (1 epoch) before committing to 300:
 #   sbatch -p p3 -w control03 --gres=gpu:NVIDIA_A40:1 --cpus-per-task=8 \
 #     --mem=64G --time=02:00:00 --array=0 \
@@ -38,6 +45,8 @@ DATA="${DATA:-datasets/coco_indoor/coco_indoor.yaml}"
 DATA_ROOT="$(cd "$(dirname "$DATA")" && pwd)"
 RTDETR_REPO="${RTDETR_REPO:-$HOME/src/RT-DETR}"
 MAX_EPOCHS="${MAX_EPOCHS:-300}"   # 1 for the smoke test
+BATCH="${BATCH:-}"                # see header: 24GB fallback, unset = config default
+ACCUM="${ACCUM:-}"               # mmdet gradient accumulation steps
 
 echo "============================================"
 echo "  Non-YOLO comparison - MODEL=${MODEL} seed=${SEED}"
@@ -45,6 +54,7 @@ echo "============================================"
 echo "GPU:   $(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null || scontrol show job "$SLURM_JOB_ID" | grep -o 'gres=[^ ]*')"
 echo "Job:   ${SLURM_JOB_ID} (array ${SEED})"
 echo "Data:  ${DATA}"
+echo "Batch: ${BATCH:-config default}  Accum: ${ACCUM:-off}  MaxEpochs: ${MAX_EPOCHS}"
 echo "Start: $(date '+%Y-%m-%d %H:%M:%S')"
 echo "============================================"
 
@@ -88,9 +98,16 @@ if [ "$MODEL" = "rtdetr" ]; then
         git clone --depth 1 https://github.com/lyuwenyu/RT-DETR.git "$RTDETR_REPO"
     fi
     mkdir -p "$RTDETR_REPO/rtdetr_pytorch/configs/dataset"
-    sed "s|__DATA_ROOT__|$DATA_ROOT|g" \
-        cfg/det/rtdetr_r18_indoor/indoor_detection.yml \
-        > "$RTDETR_REPO/rtdetr_pytorch/configs/dataset/indoor_detection.yml"
+    if [ -n "$BATCH" ]; then
+        sed -e "s|__DATA_ROOT__|$DATA_ROOT|g" \
+            -e "s|total_batch_size: 64|total_batch_size: $BATCH|g" \
+            cfg/det/rtdetr_r18_indoor/indoor_detection.yml \
+            > "$RTDETR_REPO/rtdetr_pytorch/configs/dataset/indoor_detection.yml"
+    else
+        sed -e "s|__DATA_ROOT__|$DATA_ROOT|g" \
+            cfg/det/rtdetr_r18_indoor/indoor_detection.yml \
+            > "$RTDETR_REPO/rtdetr_pytorch/configs/dataset/indoor_detection.yml"
+    fi
     cp cfg/det/rtdetr_r18_indoor/rtdetr_r18vd_indoor.yml \
         "$RTDETR_REPO/rtdetr_pytorch/configs/rtdetr/"
     cd "$RTDETR_REPO/rtdetr_pytorch" || exit 1
@@ -100,13 +117,18 @@ if [ "$MODEL" = "rtdetr" ]; then
         ${RESUME_FLAG:+"--resume" "$WORKDIR/last.pth"}
     TRAIN_STATUS=$?
 else
-    # mmdet arm: epochs configurable for the smoke run, seed via cfg-options
+    # mmdet arm: epochs configurable for the smoke run, seed via cfg-options;
+    # BATCH/ACCUM are injected only when set (empty array expands to nothing)
+    EXTRA_OPTS=()
+    [ -n "$BATCH" ] && EXTRA_OPTS+=("train_dataloader.batch_size=$BATCH")
+    [ -n "$ACCUM" ] && EXTRA_OPTS+=("optim_wrapper.accumulative_counts=$ACCUM")
     mmdet train "$CFG" \
         --work-dir "$WORKDIR" $RESUME_FLAG \
         --cfg-options train_cfg.max_epochs="$MAX_EPOCHS" \
                       param_scheduler.1.T_max="$MAX_EPOCHS" \
                       param_scheduler.1.end="$MAX_EPOCHS" \
-                      randomness.seed="$SEED"
+                      randomness.seed="$SEED" \
+                      "${EXTRA_OPTS[@]}"
     TRAIN_STATUS=$?
 fi
 
