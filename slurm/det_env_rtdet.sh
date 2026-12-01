@@ -1,12 +1,14 @@
 #!/bin/bash
 # Dedicated conda env for the official lyuwenyu/RT-DETR (rtdetr_pytorch).
 #
-# Why separate from det_cmp: RT-DETR main targets torchvision 0.17 (it needs
-# `torchvision.datapoints`, introduced in 0.17, and still calls
-# `disable_beta_transforms_warning`, removed in 0.18) i.e. torch 2.2. The
-# det_cmp stack is pinned to torch 2.1 for mmcv 2.1.0's prebuilt wheel, and
-# mmcv 2.1.0 has no torch-2.2 build -- so the RT-DETR arm gets its own env and
-# det_cmp stays untouched for the mmdet arms. RT-DETR does not need mmcv/mmdet.
+# Why separate from det_cmp: the official repo's requirements.txt pins
+# torch==2.0.1 / torchvision==0.15.2, and its transforms.py uses the 0.15-era
+# v2 beta API by name -- torchvision.datapoints, T.ToImageTensor,
+# T.ConvertDtype, T.SanitizeBoundingBox -- all renamed or removed by 0.17
+# (tv_tensors / ToImage / ToDtype / SanitizeBoundingBoxes) and absent in 0.16.
+# So 0.15.2 is the ONLY compatible torchvision, i.e. torch 2.0.1, which the
+# det_cmp stack (torch 2.1 / mmcv 2.1.0) cannot host. RT-DETR needs no mmcv.
+# 4090s are sm_89: PyPI's torch 2.0.1 wheel is cu117 (no sm_89), so take cu118.
 #
 #   bash slurm/det_env_rtdet.sh        (login node; needs internet)
 set -o pipefail
@@ -22,13 +24,13 @@ else
 fi
 conda activate "$ENV_NAME"
 
-# the torchvision-0.17 window for the official repo (see header). PyPI's linux
-# wheels for torch 2.2.2 / torchvision 0.17.2 ARE the cu121 builds (version
-# string shows +cu121), so install through the configured PyPI mirror instead
-# of download.pytorch.org, which stalls from this cluster (a 168MB triton
-# download sat with zero bytes for 15 min). Timeout + retries so a dead
-# connection fails fast instead of hanging forever.
-pip install --timeout 60 --retries 5 torch==2.2.2 torchvision==0.17.2
+# official pins (cu118 build for the 4090s). download.pytorch.org stalls from
+# this cluster (zero bytes for 15 min), so try it briefly with a timeout and
+# fall back to the SJTU pytorch-wheels mirror.
+pip install --timeout 60 --retries 2 torch==2.0.1+cu118 torchvision==0.15.2+cu118 \
+        --index-url https://download.pytorch.org/whl/cu118 \
+    || pip install --timeout 60 --retries 5 torch==2.0.1+cu118 torchvision==0.15.2+cu118 \
+        -f https://mirror.sjtu.edu.cn/pytorch-wheels/cu118/
 
 # evaluation / data deps shared with eval_hard.py --pred-json; headless because
 # compute nodes have no display, and 4.9 because it is built against numpy 1.x
@@ -41,24 +43,31 @@ if [ ! -d "$RTDETR_REPO/rtdetr_pytorch/src" ]; then
         || git clone git@github.com:lyuwenyu/RT-DETR.git "$RTDETR_REPO" \
         || { echo "ERROR: RT-DETR clone failed (GitHub unreachable?)"; exit 5; }
 fi
-# its requirements re-list torch/torchvision/opencv-python (5.x, numpy>=2):
-# install only the extras with --no-deps so nothing drags numpy 2 / opencv 5 in
-grep -v -i -E "opencv|^torch" "$RTDETR_REPO/rtdetr_pytorch/requirements.txt" \
+# its requirements re-list torch/torchvision/opencv-python (5.x, numpy>=2) and
+# onnx/transformers that training never imports: install only the extras with
+# --no-deps so nothing drags numpy 2 / opencv 5 in (if a smoke run misses one,
+# add it here explicitly)
+grep -v -i -E "opencv|^torch|onnx|transformers" "$RTDETR_REPO/rtdetr_pytorch/requirements.txt" \
     | pip install --no-deps -r /dev/stdin \
     || echo "[warn] some rtdetr requirements failed; check imports below"
 
-# torch 2.2 is built against the numpy 1.x ABI: pin LAST, after every resolver
+# torch 2.0 is built against the numpy 1.x ABI: pin LAST, after every resolver
 pip install "numpy==1.26.4"
 
-# self-check: the exact imports the repo's transforms.py performs at load time
+# self-check: import the two repo modules that need the 0.15-era API for real
 python - <<'EOF'
+import os, sys
 import torch, torchvision, numpy, cv2, pycocotools, yaml
+print("torch", torch.__version__, "torchvision", torchvision.__version__,
+      "numpy", numpy.__version__, "cv2", cv2.__version__, "cuda", torch.cuda.is_available())
+assert cv2.imencode(".jpg", numpy.zeros((4, 4, 3), numpy.uint8))[0].size > 0
+sys.path.insert(0, os.path.join(os.path.expanduser("~"), "src/RT-DETR/rtdetr_pytorch"))
 from torchvision import datapoints
 import torchvision.transforms.v2 as T
 torchvision.disable_beta_transforms_warning()
-assert cv2.imencode(".jpg", numpy.zeros((4, 4, 3), numpy.uint8))[0].size > 0
-print("torch", torch.__version__, "torchvision", torchvision.__version__,
-      "numpy", numpy.__version__, "cv2", cv2.__version__, "cuda", torch.cuda.is_available())
-print("datapoints + transforms.v2 OK")
+for name in ("ToImageTensor", "ConvertDtype", "SanitizeBoundingBox"):
+    assert hasattr(T, name), f"torchvision {torchvision.__version__} lacks T.{name}"
+from src.data import transforms, coco  # the modules that import datapoints
+print("RT-DETR src.data imports OK")
 EOF
 echo "[done] env '$ENV_NAME' ready; slurm/det_train.sh activates it automatically for MODEL=rtdetr"
