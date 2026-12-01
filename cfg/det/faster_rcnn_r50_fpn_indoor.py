@@ -11,7 +11,8 @@ recipe:
                       Pad 114-gray, matching Ultralytics letterbox)
 * optimizer         : framework-official SGD, lr linearly rescaled from the
                       stock batch-16 calibration (0.02) to batch 64 -> 0.08,
-                      cosine decay to 0.01*lr (mirroring Ultralytics lrf=0.01)
+                      cosine decay to 0.01*lr (mirroring Ultralytics lrf=0.01);
+                      mixed precision (AmpOptimWrapper) like the YOLO/RT-DETR arms
 * checkpoint        : best-val-mAP checkpoint kept, mirroring best.pt
 * seeds             : injected via CLI (--cfg-options randomness.seed=N)
 
@@ -225,7 +226,8 @@ val_cfg = dict(type='ValLoop')
 test_cfg = dict(type='TestLoop')
 
 optim_wrapper = dict(
-    type='OptimWrapper',
+    type='AmpOptimWrapper',  # AMP: matches ultralytics default amp=True and the
+    loss_scale='dynamic',     # RT-DETR --use-amp arm; batch-64 R50 fits an A40
     optimizer=dict(type='SGD', lr=0.08, momentum=0.9, weight_decay=0.0001),
     clip_grad=None)
 

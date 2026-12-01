@@ -151,7 +151,8 @@ val_cfg = dict(type='ValLoop')
 test_cfg = dict(type='TestLoop')
 
 optim_wrapper = dict(
-    type='OptimWrapper',
+    type='AmpOptimWrapper',  # AMP: matches ultralytics default amp=True and the
+    loss_scale='dynamic',     # RT-DETR --use-amp arm; batch-64 R50 fits an A40
     optimizer=dict(type='SGD', lr=0.08, momentum=0.9, weight_decay=0.0001),
     clip_grad=None)
 

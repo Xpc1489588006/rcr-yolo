@@ -15,9 +15,10 @@ RTDETR_REPO="${RTDETR_REPO:-$HOME/src/RT-DETR}"
 source "$(conda info --base)/etc/profile.d/conda.sh"
 
 if conda env list | grep -q "^${ENV_NAME} "; then
-    echo "[env] ${ENV_NAME} already exists, reusing"
+    echo "[env] ${ENV_NAME} already exists, reusing (delete it first to rebuild)"
+else
+    conda create -n "$ENV_NAME" python=3.10 -y
 fi
-conda create -n "$ENV_NAME" python=3.10 -y
 conda activate "$ENV_NAME"
 
 # torch 2.x + cu121 (matches the A40/4090 driver stack used by the rcr env)
