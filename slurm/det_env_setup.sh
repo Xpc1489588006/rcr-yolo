@@ -35,7 +35,8 @@ pip install "mmcv==2.1.0" \
 mim install "mmdet>=3.3.0"
 
 # evaluation / data-prep dependencies shared with eval_hard.py --pred-json
-pip install pycocotools pyyaml opencv-python-headless
+# (opencv is handled after the rtdetr requirements, see below)
+pip install pycocotools pyyaml
 
 # official RT-DETR (lyuwenyu) -- the r18 config we train lives in rtdetr_pytorch
 if [ ! -d "$RTDETR_REPO" ]; then
@@ -44,15 +45,25 @@ fi
 pip install -r "$RTDETR_REPO/rtdetr_pytorch/requirements.txt" || \
     echo "[warn] rtdetr requirements partially failed; check imports at smoke time"
 
+# RT-DETR's requirements pull opencv-python 5.x (declares numpy>=2 and is built
+# against numpy 2), which clashes with the numpy 1.x pin torch 2.1 needs; and
+# having both opencv-python and opencv-python-headless installed makes them
+# overwrite each other's cv2 module. Keep ONE numpy-1-compatible headless build
+# (compute nodes have no display).
+pip uninstall -y opencv-python opencv-python-headless
+pip install "opencv-python-headless==4.9.0.80"
+
 # torch 2.1 was compiled against the numpy 1.x ABI: numpy 2 breaks `import torch`
 # ("_ARRAY_API not found"). Several of the steps above may pull numpy>=2, so
 # pin it LAST, after every resolver has run.
-pip install "numpy<2"
+pip install "numpy==1.26.4"
 
 # self-check (imports in dependency order so a failure names the culprit)
 python - <<'EOF'
-import torch, numpy, mmcv, mmengine, mmdet, pycocotools, cv2, yaml
-print("torch", torch.__version__, "numpy", numpy.__version__, "cuda", torch.cuda.is_available())
-print("mmcv", mmcv.__version__, "mmengine", mmengine.__version__, "mmdet", mmdet.__version__)
+import numpy as np, torch, mmcv, mmengine, mmdet, pycocotools, cv2, yaml
+print("torch", torch.__version__, "numpy", np.__version__, "cuda", torch.cuda.is_available())
+print("mmcv", mmcv.__version__, "mmengine", mmengine.__version__, "mmdet", mmdet.__version__, "cv2", cv2.__version__)
+assert cv2.imencode(".jpg", np.zeros((4, 4, 3), np.uint8))[0].size > 0  # cv2<->numpy ABI
+print("self-check OK")
 EOF
 echo "[done] env '$ENV_NAME' ready; smoke with: sbatch --export=ALL,MODEL=frcnn slurm/det_train.sh"
