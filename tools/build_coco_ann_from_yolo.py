@@ -16,6 +16,7 @@ Usage:
 """
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -87,7 +88,11 @@ def main():
             "categories": [{"id": i + 1, "name": n} for i, n in enumerate(names)],
         }
         out = root / "annotations" / f"{split}.json"
-        out.write_text(json.dumps(doc))
+        tmp = out.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(doc))
+        # atomic rename: concurrent slurm array members never observe a
+        # half-written annotation json
+        os.replace(tmp, out)
         n_cls = {c: sum(1 for a in annotations if a["category_id"] == c)
                  for c in range(1, len(names) + 1)}
         print(f"{split}: {len(images)} images, {len(annotations)} boxes -> {out}")

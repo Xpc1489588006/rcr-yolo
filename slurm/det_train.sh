@@ -69,9 +69,16 @@ if [ ! -f "$DATA" ]; then
 fi
 grep -q "^path: $DATA_ROOT$" "$DATA" || sed -i "s|^path: .*|path: $DATA_ROOT|" "$DATA"
 
-# COCO annotations for mmdet/RT-DETR (category_id = 1 + YOLO class index)
-if [ ! -f "$DATA_ROOT/annotations/train.json" ]; then
-    python tools/build_coco_ann_from_yolo.py --data "$DATA" --splits train val
+# COCO annotations for mmdet/RT-DETR (category_id = 1 + YOLO class index).
+# Double-checked flock: array members start together and must not race the
+# same json write (the builder also writes atomically as a second guard).
+if [ ! -f "$DATA_ROOT/annotations/val.json" ]; then
+    exec 9>"$PROJECT/.ann.lock"
+    flock 9
+    if [ ! -f "$DATA_ROOT/annotations/val.json" ]; then
+        python tools/build_coco_ann_from_yolo.py --data "$DATA" --splits train val
+    fi
+    flock -u 9
 fi
 
 WORKDIR="$PROJECT/$NAME"
