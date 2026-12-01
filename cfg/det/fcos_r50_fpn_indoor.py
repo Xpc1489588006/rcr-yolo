@@ -11,8 +11,11 @@ Usage (det_cmp env):
     mmdet train cfg/det/fcos_r50_fpn_indoor.py \
         --work-dir runs/det/fcos-s0 --cfg-options randomness.seed=0
 """
+# Pure-Python configs resolve imported classes when the type field is read.
+# A string plus legacy custom_imports does not trigger that import here.
+from tools.det_amp_losses import FP32FocalLoss
+
 default_scope = 'mmdet'
-custom_imports = dict(imports=['tools.det_amp_losses'], allow_failed_imports=False)
 
 # Same source of truth as faster_rcnn_r50_fpn_indoor.py: classes and dataset
 # root are generated from the YOLO arm's yaml into .base_indoor.py (mmengine
@@ -58,7 +61,7 @@ model = dict(
         norm_on_bbox=True,
         centerness_on_reg=True,
         loss_cls=dict(
-            type='FP32FocalLoss',
+            type=FP32FocalLoss,
             use_sigmoid=True,
             gamma=2.0,
             alpha=0.25,

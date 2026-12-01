@@ -15,6 +15,7 @@ Resume (the official engine writes last.pth into --output-dir):
 Set MAX_EPOCHS=1 for a one-epoch smoke run; otherwise keep the YAML schedule.
 """
 import argparse
+import faulthandler
 import os
 import random
 import sys
@@ -39,6 +40,21 @@ def main():
     ap.add_argument("--use-amp", action="store_true")
     args = ap.parse_args()
 
+    # Diagnostic controls are opt-in and do not change the model or optimizer.
+    if "TORCH_NUM_THREADS" in os.environ:
+        threads = int(os.environ["TORCH_NUM_THREADS"])
+        if threads < 1:
+            ap.error("TORCH_NUM_THREADS must be positive")
+        torch.set_num_threads(threads)
+    trace_timeout = int(os.environ.get("TRACE_TIMEOUT", "0"))
+    if trace_timeout < 0:
+        ap.error("TRACE_TIMEOUT must be non-negative")
+    if trace_timeout:
+        faulthandler.enable()
+        faulthandler.dump_traceback_later(trace_timeout, repeat=True)
+        print(f"[rtdetr_train] diagnostic traceback every {trace_timeout}s",
+              flush=True)
+
     dist.init_distributed()
 
     kwargs = {}
@@ -51,6 +67,11 @@ def main():
         kwargs["output_dir"] = args.output_dir
     if args.use_amp:
         kwargs["use_amp"] = True
+    if "LOG_STEP" in os.environ:
+        log_step = int(os.environ["LOG_STEP"])
+        if log_step < 1:
+            ap.error("LOG_STEP must be positive")
+        kwargs["log_step"] = log_step
 
     # seed before the solver builds dataloaders / initializes weights
     random.seed(args.seed)
@@ -69,9 +90,26 @@ def main():
             "'__include__', not 'include'")
     if cfg.yaml_cfg["task"] not in TASKS:
         raise ValueError(f"Unknown task {cfg.yaml_cfg['task']!r}; expected {list(TASKS)}")
+    if "WORKERS" in os.environ:
+        workers = int(os.environ["WORKERS"])
+        if workers < 0:
+            ap.error("WORKERS must be non-negative")
+        for split in ("train", "val"):
+            cfg.yaml_cfg[f"{split}_dataloader"]["num_workers"] = workers
     print(f"[rtdetr_train] epoches={cfg.yaml_cfg['epoches']}", flush=True)
+    print(f"[rtdetr_train] torch threads={torch.get_num_threads()} "
+          f"log_step={cfg.log_step}", flush=True)
+    for split in ("train", "val"):
+        loader = cfg.yaml_cfg[f"{split}_dataloader"]
+        print(f"[rtdetr_train] {split}: batch={loader['batch_size']} "
+              f"workers={loader['num_workers']} "
+              f"annotations={loader['dataset']['ann_file']}", flush=True)
     solver = TASKS[cfg.yaml_cfg["task"]](cfg)
-    solver.fit()
+    try:
+        solver.fit()
+    finally:
+        if trace_timeout:
+            faulthandler.cancel_dump_traceback_later()
 
 
 if __name__ == "__main__":
