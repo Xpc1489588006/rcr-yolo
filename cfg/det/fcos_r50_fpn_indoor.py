@@ -12,23 +12,14 @@ Usage (det_cmp env):
 """
 default_scope = 'mmdet'
 
-import os
-
-import yaml
-
 # Same source of truth as faster_rcnn_r50_fpn_indoor.py: classes and dataset
-# root are read from the YOLO arm's yaml ($DATA). COCO-indoor is the paper's
-# 45 indoor categories on a 94,451/3,970 image subset; never hardcode the
-# class count (the 8-class indoor_coco_fitted vocabulary is a different dataset).
-_DATA_YAML = os.environ.get('DATA', 'datasets/coco_indoor/coco_indoor.yaml')
-with open(_DATA_YAML) as _f:
-    _d = yaml.safe_load(_f)
-data_root = _d['path']
-if not os.path.isdir(data_root):
-    data_root = os.path.join(os.path.dirname(os.path.abspath(_DATA_YAML)), data_root)
-data_root = data_root.rstrip('/') + '/'
-classes = tuple(_d['names'])
-num_classes = len(classes)
+# root are generated from the YOLO arm's yaml into .base_indoor.py (mmengine
+# forbids plain `import` in configs) and read via read_base(). COCO-indoor is
+# the paper's 45 indoor categories; never hardcode the class count (the 8-class
+# indoor_coco_fitted vocabulary is a different dataset).
+with read_base():
+    from .base_indoor import data_root, classes, num_classes
+
 img_size = (640, 640)
 
 model = dict(

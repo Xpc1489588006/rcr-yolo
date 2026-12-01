@@ -74,6 +74,21 @@ if [ ! -f "$DATA" ]; then
 fi
 grep -q "^path: $DATA_ROOT$" "$DATA" || sed -i "s|^path: .*|path: $DATA_ROOT|" "$DATA"
 
+# Dataset metadata for the mmdet configs: mmengine forbids plain `import` in
+# config files, so the YOLO yaml's names + root are materialized here and the
+# configs pull them in via `with read_base(): from .base_indoor import ...`.
+# Written per-process then renamed so concurrent array members never interleave.
+python - "$DATA" > "cfg/det/.base_indoor.py.$$" <<'EOF'
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+root = d['path'].rstrip('/') + '/'
+print(f"data_root = {root!r}")
+print(f"classes = {tuple(d['names'])!r}")
+print(f"num_classes = {len(d['names'])}")
+EOF
+mv -f "cfg/det/.base_indoor.py.$$" cfg/det/.base_indoor.py
+echo "[$NAME] dataset meta: $(tail -1 cfg/det/.base_indoor.py) root=$DATA_ROOT"
+
 # COCO annotations for mmdet/RT-DETR (category_id = 1 + YOLO class index).
 # Double-checked flock: array members start together and must not race the
 # same json write (the builder also writes atomically as a second guard).

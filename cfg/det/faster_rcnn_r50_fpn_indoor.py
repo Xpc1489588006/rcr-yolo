@@ -23,26 +23,16 @@ Generate annotations first: tools/build_coco_ann_from_yolo.py
 """
 default_scope = 'mmdet'
 
-import os
+# Class list and dataset root come from the SAME yaml the YOLO arm trains on.
+# mmengine forbids plain `import` in config files, so slurm/det_train.sh /
+# det_predict.sh materialize that yaml's names + path into .base_indoor.py and
+# it is pulled in through the official read_base() mechanism. COCO-indoor is
+# the paper's 45 indoor categories (94,451 train / 3,970 val images, 25,982
+# val boxes = the Hard-protocol buckets); the 8-class CUI vocabulary is a
+# DIFFERENT dataset (indoor_coco_fitted) and must not be assumed here.
+with read_base():
+    from .base_indoor import data_root, classes, num_classes
 
-import yaml
-
-# Class list and dataset root come from the SAME yaml the YOLO arm trains on
-# ($DATA, exported by slurm/det_train.sh), so the non-YOLO arms can never drift
-# from it. COCO-indoor is the paper's 45 indoor categories (person, dining
-# items, food, furniture, electronics, appliances, ...) on a 94,451 train /
-# 3,970 val image subset (25,982 val boxes = the Hard-protocol buckets); the
-# 8-class CUI vocabulary is a DIFFERENT dataset (indoor_coco_fitted) and must
-# not be assumed here.
-_DATA_YAML = os.environ.get('DATA', 'datasets/coco_indoor/coco_indoor.yaml')
-with open(_DATA_YAML) as _f:
-    _d = yaml.safe_load(_f)
-data_root = _d['path']
-if not os.path.isdir(data_root):  # yaml 'path' may be stale relative to cwd
-    data_root = os.path.join(os.path.dirname(os.path.abspath(_DATA_YAML)), data_root)
-data_root = data_root.rstrip('/') + '/'
-classes = tuple(_d['names'])
-num_classes = len(classes)
 img_size = (640, 640)
 
 model = dict(

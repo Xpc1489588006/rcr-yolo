@@ -35,3 +35,7 @@ __pycache__/
 # large figures exceed GitHub 100MB limit, keep local only
 *.tiff
 temp/
+
+# generated read_base() target for the non-YOLO mmdet configs (slurm scripts)
+cfg/det/.base_indoor.py
+cfg/det/.base_indoor.py.*
