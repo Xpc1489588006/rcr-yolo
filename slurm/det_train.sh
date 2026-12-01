@@ -101,9 +101,14 @@ rtdetr) ;;
 esac
 
 if [ "$MODEL" = "rtdetr" ]; then
-    # stage our yml into the official repo (placeholders -> absolute paths)
-    if [ ! -d "$RTDETR_REPO" ]; then
-        git clone --depth 1 https://github.com/lyuwenyu/RT-DETR.git "$RTDETR_REPO"
+    # stage our yml into the official repo (placeholders -> absolute paths).
+    # Check for the real payload, not the top dir: an earlier run's mkdir -p
+    # left an empty rtdetr_pytorch/configs/ shell here and the clone was skipped.
+    if [ ! -d "$RTDETR_REPO/rtdetr_pytorch/src" ]; then
+        rm -rf "$RTDETR_REPO"
+        git clone --depth 1 https://github.com/lyuwenyu/RT-DETR.git "$RTDETR_REPO" \
+            || git clone --depth 1 git@github.com:lyuwenyu/RT-DETR.git "$RTDETR_REPO" \
+            || { echo "ERROR: RT-DETR clone failed (GitHub unreachable?)"; exit 5; }
     fi
     mkdir -p "$RTDETR_REPO/rtdetr_pytorch/configs/dataset"
     # num_classes must match the yaml's vocabulary (COCO-indoor is the paper's
