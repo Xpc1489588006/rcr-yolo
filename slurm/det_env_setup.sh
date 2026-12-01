@@ -38,12 +38,20 @@ mim install "mmdet>=3.3.0"
 # (opencv is handled after the rtdetr requirements, see below)
 pip install pycocotools pyyaml
 
-# official RT-DETR (lyuwenyu) -- the r18 config we train lives in rtdetr_pytorch
-if [ ! -d "$RTDETR_REPO" ]; then
-    git clone --depth 1 https://github.com/lyuwenyu/RT-DETR.git "$RTDETR_REPO"
+# official RT-DETR (lyuwenyu) -- the r18 config we train lives in rtdetr_pytorch.
+# A failed clone must abort (it used to fall through silently and the smoke
+# run then died on a missing repo). If github.com over HTTPS stalls, retry
+# over SSH: git clone --depth 1 git@github.com:lyuwenyu/RT-DETR.git "$RTDETR_REPO"
+if [ ! -d "$RTDETR_REPO/rtdetr_pytorch" ]; then
+    rm -rf "$RTDETR_REPO"
+    git clone --depth 1 https://github.com/lyuwenyu/RT-DETR.git "$RTDETR_REPO" \
+        || { echo "ERROR: RT-DETR clone failed (GitHub unreachable?) -- see comment above for the SSH retry"; exit 5; }
 fi
-pip install -r "$RTDETR_REPO/rtdetr_pytorch/requirements.txt" || \
-    echo "[warn] rtdetr requirements partially failed; check imports at smoke time"
+# its requirements.txt re-lists torch/torchvision/opencv-python (5.x, numpy>=2):
+# install only the extras with --no-deps so nothing drags numpy 2 / opencv 5 back in
+grep -v -i -E "opencv|^torch" "$RTDETR_REPO/rtdetr_pytorch/requirements.txt" \
+    | pip install --no-deps -r /dev/stdin \
+    || echo "[warn] some rtdetr requirements failed; check imports at smoke time"
 
 # RT-DETR's requirements pull opencv-python 5.x (declares numpy>=2 and is built
 # against numpy 2), which clashes with the numpy 1.x pin torch 2.1 needs; and
