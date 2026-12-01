@@ -183,7 +183,7 @@ train_dataloader = dict(
         type='CocoDataset',
         data_root=data_root,
         ann_file='annotations/train.json',
-        data_prefix=dict(img_path=''),
+        data_prefix=dict(img=''),
         filter_cfg=dict(filter_empty_gt=True, min_size=32),
         pipeline=train_pipeline,
         metainfo=metainfo))
@@ -199,7 +199,7 @@ val_dataloader = dict(
         type='CocoDataset',
         data_root=data_root,
         ann_file='annotations/val.json',
-        data_prefix=dict(img_path=''),
+        data_prefix=dict(img=''),
         test_mode=True,
         pipeline=test_pipeline,
         metainfo=metainfo))
