@@ -3,14 +3,16 @@
 Self-contained mmdetection 3.x config; identical protocol skeleton to
 faster_rcnn_r50_fpn_indoor.py (300 epochs / patience 50 / batch 64 /
 640x640 letterbox / best-mAP checkpoint / SGD lr 0.08 cosine). The head is
-the stock FCOS head (center-ness on the reg branch, ATSS assigner, focal
-loss, GIoU) with num_classes=8.
+FCOS head with centerness on the regression branch, focal loss and GIoU.
+The class count comes from the dataset YAML. Classification loss runs in
+FP32 inside AMP to avoid saturation in MMCV 2.1's FP16 focal-loss kernel.
 
 Usage (det_cmp env):
     mmdet train cfg/det/fcos_r50_fpn_indoor.py \
         --work-dir runs/det/fcos-s0 --cfg-options randomness.seed=0
 """
 default_scope = 'mmdet'
+custom_imports = dict(imports=['tools.det_amp_losses'], allow_failed_imports=False)
 
 # Same source of truth as faster_rcnn_r50_fpn_indoor.py: classes and dataset
 # root are generated from the YOLO arm's yaml into .base_indoor.py (mmengine
@@ -56,7 +58,7 @@ model = dict(
         norm_on_bbox=True,
         centerness_on_reg=True,
         loss_cls=dict(
-            type='FocalLoss',
+            type='FP32FocalLoss',
             use_sigmoid=True,
             gamma=2.0,
             alpha=0.25,
@@ -165,6 +167,7 @@ param_scheduler = [
 ]
 
 custom_hooks = [
+    dict(type='CheckInvalidLossHook', interval=1),
     dict(type='EarlyStoppingHook',
          monitor='coco/bbox_mAP', patience=50, min_delta=0.00),
 ]

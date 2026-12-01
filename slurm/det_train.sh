@@ -36,6 +36,8 @@ set -o pipefail
 
 PROJECT_ROOT="${SLURM_SUBMIT_DIR}"
 cd "$PROJECT_ROOT" || exit 1
+export PYTHONPATH="$PROJECT_ROOT${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONUNBUFFERED=1  # show RT-DETR iteration logs as they are printed
 
 MODEL="${MODEL:-frcnn}"
 SEED="${SLURM_ARRAY_TASK_ID:-0}"
