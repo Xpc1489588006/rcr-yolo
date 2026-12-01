@@ -4,7 +4,7 @@ evaluator:
   type: CocoEvaluator
   iou_types: ['bbox', ]
 
-num_classes: 8
+num_classes: __NUM_CLASSES__
 remap_mscoco_category: False
 
 train_dataloader:

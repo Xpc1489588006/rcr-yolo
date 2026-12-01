@@ -32,6 +32,7 @@ NAME="${MODEL}-s${SEED}"
 PROJECT="${PROJECT_ROOT}/runs/det"
 WORKDIR="$PROJECT/$NAME"
 DATA="${DATA:-datasets/coco_indoor/coco_indoor.yaml}"
+export DATA  # cfg/det/*.py read classes + dataset root from this yaml at import time
 DATA_ROOT="$(cd "$(dirname "$DATA")" && pwd)"
 RTDETR_REPO="${RTDETR_REPO:-$HOME/src/RT-DETR}"
 OUT_FILE="${OUT_FILE:-$PROJECT_ROOT/logs/det_hard_eval.txt}"

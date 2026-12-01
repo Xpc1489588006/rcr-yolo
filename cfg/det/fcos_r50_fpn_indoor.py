@@ -12,7 +12,23 @@ Usage (det_cmp env):
 """
 default_scope = 'mmdet'
 
-num_classes = 8
+import os
+
+import yaml
+
+# Same source of truth as faster_rcnn_r50_fpn_indoor.py: classes and dataset
+# root are read from the YOLO arm's yaml ($DATA). COCO-indoor is the full
+# 80-class COCO vocabulary on the indoor-filtered image subset; never assume
+# the 8-class indoor_coco_fitted vocabulary here.
+_DATA_YAML = os.environ.get('DATA', 'datasets/coco_indoor/coco_indoor.yaml')
+with open(_DATA_YAML) as _f:
+    _d = yaml.safe_load(_f)
+data_root = _d['path']
+if not os.path.isdir(data_root):
+    data_root = os.path.join(os.path.dirname(os.path.abspath(_DATA_YAML)), data_root)
+data_root = data_root.rstrip('/') + '/'
+classes = tuple(_d['names'])
+num_classes = len(classes)
 img_size = (640, 640)
 
 model = dict(
@@ -73,12 +89,7 @@ model = dict(
 # ---------------------------------------------------------------------------
 # data: identical protocol skeleton to faster_rcnn_r50_fpn_indoor.py
 # ---------------------------------------------------------------------------
-data_root = 'datasets/coco_indoor/'
-metainfo = dict(
-    classes=('toilet', 'tv', 'refrigerator', 'microwave',
-             'sink', 'chair', 'couch', 'bed'),
-    palette=[(220, 20, 60), (119, 11, 32), (0, 0, 142), (0, 0, 230),
-             (106, 0, 228), (0, 60, 100), (0, 80, 100), (0, 0, 70)])
+metainfo = dict(classes=classes)  # palette: mmdet's default 80-color COCO palette
 
 train_pipeline = [
     dict(type='LoadImageFromFile'),

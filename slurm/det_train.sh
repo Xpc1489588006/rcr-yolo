@@ -42,6 +42,7 @@ SEED="${SLURM_ARRAY_TASK_ID:-0}"
 NAME="${MODEL}-s${SEED}"
 PROJECT="${PROJECT_ROOT}/runs/det"
 DATA="${DATA:-datasets/coco_indoor/coco_indoor.yaml}"
+export DATA  # cfg/det/*.py read classes + dataset root from this yaml at import time
 DATA_ROOT="$(cd "$(dirname "$DATA")" && pwd)"
 RTDETR_REPO="${RTDETR_REPO:-$HOME/src/RT-DETR}"
 MAX_EPOCHS="${MAX_EPOCHS:-300}"   # 1 for the smoke test
@@ -105,16 +106,23 @@ if [ "$MODEL" = "rtdetr" ]; then
         git clone --depth 1 https://github.com/lyuwenyu/RT-DETR.git "$RTDETR_REPO"
     fi
     mkdir -p "$RTDETR_REPO/rtdetr_pytorch/configs/dataset"
+    # num_classes must match the yaml's vocabulary (COCO-indoor is 80-class;
+    # never hardcode): the staged yml gets it substituted alongside the paths
+    NUM_CLASSES=$(python -c "import yaml,sys; print(len(yaml.safe_load(open(sys.argv[1]))['names']))" "$DATA")
+    echo "[$NAME] staging RT-DETR config: data_root=$DATA_ROOT num_classes=$NUM_CLASSES"
     if [ -n "$BATCH" ]; then
         sed -e "s|__DATA_ROOT__|$DATA_ROOT|g" \
+            -e "s|__NUM_CLASSES__|$NUM_CLASSES|g" \
             -e "s|total_batch_size: 64|total_batch_size: $BATCH|g" \
             cfg/det/rtdetr_r18_indoor/indoor_detection.yml \
             > "$RTDETR_REPO/rtdetr_pytorch/configs/dataset/indoor_detection.yml"
     else
         sed -e "s|__DATA_ROOT__|$DATA_ROOT|g" \
+            -e "s|__NUM_CLASSES__|$NUM_CLASSES|g" \
             cfg/det/rtdetr_r18_indoor/indoor_detection.yml \
             > "$RTDETR_REPO/rtdetr_pytorch/configs/dataset/indoor_detection.yml"
     fi
+    grep -E "^(num_classes|remap_mscoco_category):" "$RTDETR_REPO/rtdetr_pytorch/configs/dataset/indoor_detection.yml"
     cp cfg/det/rtdetr_r18_indoor/rtdetr_r18vd_indoor.yml \
         "$RTDETR_REPO/rtdetr_pytorch/configs/rtdetr/"
     cd "$RTDETR_REPO/rtdetr_pytorch" || exit 1

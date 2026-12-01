@@ -23,10 +23,25 @@ Generate annotations first: tools/build_coco_ann_from_yolo.py
 """
 default_scope = 'mmdet'
 
-# ---------------------------------------------------------------------------
-# model (stock faster_rcnn_r50_fpn_1x_coco.py, num_classes -> 8 indoor)
-# ---------------------------------------------------------------------------
-num_classes = 8
+import os
+
+import yaml
+
+# Class list and dataset root come from the SAME yaml the YOLO arm trains on
+# ($DATA, exported by slurm/det_train.sh), so the non-YOLO arms can never drift
+# from it. COCO-indoor is the full 80-class COCO vocabulary on the
+# indoor-filtered image subset (94451 train / 3970 val images, 25,982 val
+# boxes); the 8-class variant is a DIFFERENT dataset (indoor_coco_fitted) and
+# must not be assumed here.
+_DATA_YAML = os.environ.get('DATA', 'datasets/coco_indoor/coco_indoor.yaml')
+with open(_DATA_YAML) as _f:
+    _d = yaml.safe_load(_f)
+data_root = _d['path']
+if not os.path.isdir(data_root):  # yaml 'path' may be stale relative to cwd
+    data_root = os.path.join(os.path.dirname(os.path.abspath(_DATA_YAML)), data_root)
+data_root = data_root.rstrip('/') + '/'
+classes = tuple(_d['names'])
+num_classes = len(classes)
 img_size = (640, 640)
 
 model = dict(
@@ -142,13 +157,7 @@ model = dict(
 # ---------------------------------------------------------------------------
 # data: 640x640 letterbox, flip 0.5 (framework-default augmentation)
 # ---------------------------------------------------------------------------
-data_root = 'datasets/coco_indoor/'
-metainfo = dict(
-    classes=('toilet', 'tv', 'refrigerator', 'microwave',
-             'sink', 'chair', 'couch', 'bed'),
-    # from the stock palette list
-    palette=[(220, 20, 60), (119, 11, 32), (0, 0, 142), (0, 0, 230),
-             (106, 0, 228), (0, 60, 100), (0, 80, 100), (0, 0, 70)])
+metainfo = dict(classes=classes)  # palette: mmdet's default 80-color COCO palette
 
 train_pipeline = [
     dict(type='LoadImageFromFile'),
