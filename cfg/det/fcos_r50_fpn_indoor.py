@@ -17,9 +17,9 @@ import os
 import yaml
 
 # Same source of truth as faster_rcnn_r50_fpn_indoor.py: classes and dataset
-# root are read from the YOLO arm's yaml ($DATA). COCO-indoor is the full
-# 80-class COCO vocabulary on the indoor-filtered image subset; never assume
-# the 8-class indoor_coco_fitted vocabulary here.
+# root are read from the YOLO arm's yaml ($DATA). COCO-indoor is the paper's
+# 45 indoor categories on a 94,451/3,970 image subset; never hardcode the
+# class count (the 8-class indoor_coco_fitted vocabulary is a different dataset).
 _DATA_YAML = os.environ.get('DATA', 'datasets/coco_indoor/coco_indoor.yaml')
 with open(_DATA_YAML) as _f:
     _d = yaml.safe_load(_f)
@@ -89,7 +89,7 @@ model = dict(
 # ---------------------------------------------------------------------------
 # data: identical protocol skeleton to faster_rcnn_r50_fpn_indoor.py
 # ---------------------------------------------------------------------------
-metainfo = dict(classes=classes)  # palette: mmdet's default 80-color COCO palette
+metainfo = dict(classes=classes)  # palette: mmdet's default palette for 45 classes
 
 train_pipeline = [
     dict(type='LoadImageFromFile'),

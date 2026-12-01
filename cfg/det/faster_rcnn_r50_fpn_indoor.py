@@ -29,10 +29,11 @@ import yaml
 
 # Class list and dataset root come from the SAME yaml the YOLO arm trains on
 # ($DATA, exported by slurm/det_train.sh), so the non-YOLO arms can never drift
-# from it. COCO-indoor is the full 80-class COCO vocabulary on the
-# indoor-filtered image subset (94451 train / 3970 val images, 25,982 val
-# boxes); the 8-class variant is a DIFFERENT dataset (indoor_coco_fitted) and
-# must not be assumed here.
+# from it. COCO-indoor is the paper's 45 indoor categories (person, dining
+# items, food, furniture, electronics, appliances, ...) on a 94,451 train /
+# 3,970 val image subset (25,982 val boxes = the Hard-protocol buckets); the
+# 8-class CUI vocabulary is a DIFFERENT dataset (indoor_coco_fitted) and must
+# not be assumed here.
 _DATA_YAML = os.environ.get('DATA', 'datasets/coco_indoor/coco_indoor.yaml')
 with open(_DATA_YAML) as _f:
     _d = yaml.safe_load(_f)
@@ -157,7 +158,7 @@ model = dict(
 # ---------------------------------------------------------------------------
 # data: 640x640 letterbox, flip 0.5 (framework-default augmentation)
 # ---------------------------------------------------------------------------
-metainfo = dict(classes=classes)  # palette: mmdet's default 80-color COCO palette
+metainfo = dict(classes=classes)  # palette: mmdet's default palette for 45 classes
 
 train_pipeline = [
     dict(type='LoadImageFromFile'),

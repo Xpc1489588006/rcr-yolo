@@ -106,8 +106,8 @@ if [ "$MODEL" = "rtdetr" ]; then
         git clone --depth 1 https://github.com/lyuwenyu/RT-DETR.git "$RTDETR_REPO"
     fi
     mkdir -p "$RTDETR_REPO/rtdetr_pytorch/configs/dataset"
-    # num_classes must match the yaml's vocabulary (COCO-indoor is 80-class;
-    # never hardcode): the staged yml gets it substituted alongside the paths
+    # num_classes must match the yaml's vocabulary (COCO-indoor is the paper's
+    # 45 indoor categories; never hardcode): the staged yml gets it substituted
     NUM_CLASSES=$(python -c "import yaml,sys; print(len(yaml.safe_load(open(sys.argv[1]))['names']))" "$DATA")
     echo "[$NAME] staging RT-DETR config: data_root=$DATA_ROOT num_classes=$NUM_CLASSES"
     if [ -n "$BATCH" ]; then
