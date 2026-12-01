@@ -22,8 +22,13 @@ else
 fi
 conda activate "$ENV_NAME"
 
-# the torchvision-0.17 window for the official repo (see header)
-pip install torch==2.2.2 torchvision==0.17.2 --index-url https://download.pytorch.org/whl/cu121
+# the torchvision-0.17 window for the official repo (see header). PyPI's linux
+# wheels for torch 2.2.2 / torchvision 0.17.2 ARE the cu121 builds (version
+# string shows +cu121), so install through the configured PyPI mirror instead
+# of download.pytorch.org, which stalls from this cluster (a 168MB triton
+# download sat with zero bytes for 15 min). Timeout + retries so a dead
+# connection fails fast instead of hanging forever.
+pip install --timeout 60 --retries 5 torch==2.2.2 torchvision==0.17.2
 
 # evaluation / data deps shared with eval_hard.py --pred-json; headless because
 # compute nodes have no display, and 4.9 because it is built against numpy 1.x
