@@ -45,6 +45,10 @@ DATA="${DATA:-datasets/coco_indoor/coco_indoor.yaml}"
 export DATA  # cfg/det/*.py read classes + dataset root from this yaml at import time
 DATA_ROOT="$(cd "$(dirname "$DATA")" && pwd)"
 RTDETR_REPO="${RTDETR_REPO:-$HOME/src/RT-DETR}"
+# Optional commit/tag of lyuwenyu/RT-DETR to pin. The current main needs
+# torchvision>=0.19 ('datapoints'), incompatible with the torch 2.1 /
+# torchvision 0.16 / mmcv 2.1.0 stack; the 2024 code is the R18 paper recipe.
+RTDETR_REF="${RTDETR_REF:-}"
 MAX_EPOCHS="${MAX_EPOCHS:-300}"   # 1 for the smoke test
 BATCH="${BATCH:-}"                # see header: 24GB fallback, unset = config default
 ACCUM="${ACCUM:-}"               # mmdet gradient accumulation steps
@@ -106,9 +110,15 @@ if [ "$MODEL" = "rtdetr" ]; then
     # left an empty rtdetr_pytorch/configs/ shell here and the clone was skipped.
     if [ ! -d "$RTDETR_REPO/rtdetr_pytorch/src" ]; then
         rm -rf "$RTDETR_REPO"
-        git clone --depth 1 https://github.com/lyuwenyu/RT-DETR.git "$RTDETR_REPO" \
-            || git clone --depth 1 git@github.com:lyuwenyu/RT-DETR.git "$RTDETR_REPO" \
+        # full history (no --depth) so RTDETR_REF can pin any commit
+        git clone https://github.com/lyuwenyu/RT-DETR.git "$RTDETR_REPO" \
+            || git clone git@github.com:lyuwenyu/RT-DETR.git "$RTDETR_REPO" \
             || { echo "ERROR: RT-DETR clone failed (GitHub unreachable?)"; exit 5; }
+    fi
+    if [ -n "$RTDETR_REF" ]; then
+        git -C "$RTDETR_REPO" checkout -q "$RTDETR_REF" \
+            || { echo "ERROR: cannot checkout RTDETR_REF=$RTDETR_REF"; exit 5; }
+        echo "[$NAME] RT-DETR pinned to $RTDETR_REF: $(git -C "$RTDETR_REPO" log --oneline -1)"
     fi
     mkdir -p "$RTDETR_REPO/rtdetr_pytorch/configs/dataset"
     # num_classes must match the yaml's vocabulary (COCO-indoor is the paper's
@@ -142,7 +152,9 @@ else
     EXTRA_OPTS=()
     [ -n "$BATCH" ] && EXTRA_OPTS+=("train_dataloader.batch_size=$BATCH")
     [ -n "$ACCUM" ] && EXTRA_OPTS+=("optim_wrapper.accumulative_counts=$ACCUM")
-    mmdet train "$CFG" \
+    # pip-installed mmdet ships its trainer under mmdet/.mim/tools and exposes
+    # it through the mim CLI; there is no `mmdet` console script
+    mim train mmdet "$CFG" \
         --work-dir "$WORKDIR" $RESUME_FLAG \
         --cfg-options train_cfg.max_epochs="$MAX_EPOCHS" \
                       param_scheduler.1.T_max="$MAX_EPOCHS" \

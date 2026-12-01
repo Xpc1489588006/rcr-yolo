@@ -66,7 +66,8 @@ else
     [ -n "$CKPT" ] || CKPT="$WORKDIR/epoch_300.pth"
     echo "[$NAME] evaluating checkpoint: $CKPT"
     RAW="$WORKDIR/preds.bbox.json"
-    mmdet test "$CFG" "$CKPT" \
+    # mim is the entry point for pip-installed mmdet (no `mmdet` console script)
+    mim test mmdet "$CFG" "$CKPT" \
         --work-dir "$WORKDIR" \
         --cfg-options test_dataloader.dataset.ann_file="annotations/val.json" \
                       test_dataloader.dataset.data_root="$DATA_ROOT/" \
