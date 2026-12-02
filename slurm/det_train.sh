@@ -6,7 +6,7 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --gres=gpu:1
 #SBATCH --mem=64G
-#SBATCH --time=96:00:00
+#SBATCH --time=168:00:00
 #SBATCH --output=logs/det_train_%x_%A_%a.out
 #SBATCH --error=logs/det_train_%x_%A_%a.err
 
