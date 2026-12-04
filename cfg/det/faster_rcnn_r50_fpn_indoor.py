@@ -5,8 +5,7 @@ is not installed with pip). Protocol alignment with the RCR-YOLO 300-epoch
 recipe:
 
 * data / splits     : datasets/coco_indoor (identical to the YOLO comparison)
-* epochs            : 300, early stop patience 50 on val mAP (EarlyStoppingHook,
-                      mirroring Ultralytics patience=50)
+* epochs            : 300, full schedule (early stop removed -- see custom_hooks)
 * batch / input     : 64 images at 640x640 letterbox (keep-ratio resize +
                       Pad 114-gray, matching Ultralytics letterbox)
 * optimizer         : framework-official SGD, lr linearly rescaled from the
@@ -215,7 +214,7 @@ test_evaluator = val_evaluator
 
 # ---------------------------------------------------------------------------
 # schedule: 300 epochs, SGD lr=0.02*64/16=0.08 cosine->1% (lrf=0.01),
-# 500-iter linear warmup (stock), early stop patience 50 on val mAP
+# 500-iter linear warmup (stock), full 300 epochs (no early stop)
 # ---------------------------------------------------------------------------
 max_epochs = 300
 train_cfg = dict(
@@ -239,10 +238,12 @@ param_scheduler = [
          by_epoch=True, begin=0, end=max_epochs),
 ]
 
-custom_hooks = [
-    dict(type='EarlyStoppingHook',
-         monitor='coco/bbox_mAP', patience=50, min_delta=0.00),
-]
+# EarlyStoppingHook (patience=50, "mirroring Ultralytics") removed: it fired at
+# ep91 during the cosine high-lr plateau (val mAP flat 0.244-0.266 for 50
+# epochs) before the late lr-decay gains could arrive -- an artifact of the
+# schedule-shape mismatch (Ultralytics' linear decay never produces that
+# mid-training valley; 18/20 of the YOLO 300-ep arms ran to completion).
+custom_hooks = []
 
 default_hooks = dict(
     timer=dict(type='IterTimerHook'),

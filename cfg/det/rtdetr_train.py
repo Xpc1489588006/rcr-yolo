@@ -10,8 +10,9 @@ Usage (det_rtdet env, cwd = RT-DETR/rtdetr_pytorch):
     python <this_repo>/cfg/det/rtdetr_train.py \
         --config configs/rtdetr/rtdetr_r18vd_indoor.yml \
         --seed 0 --output-dir /abs/path/runs_det/rtdetr-s0 --use-amp
-Resume (the official engine writes last.pth into --output-dir):
-    ... --resume /abs/path/runs_det/rtdetr-s0/last.pth
+Resume (the official engine writes a rolling checkpoint.pth into --output-dir
+plus numbered checkpoint{epoch:04}.pth copies):
+    ... --resume /abs/path/runs_det/rtdetr-s0/checkpoint.pth
 Set MAX_EPOCHS=1 for a one-epoch smoke run; otherwise keep the YAML schedule.
 """
 import argparse
@@ -22,6 +23,14 @@ import sys
 
 import numpy as np
 import torch
+
+# Cluster fix: torch's default 'file_descriptor' sharing strategy passes every
+# worker->main tensor over a unix-socket fd (SCM_RIGHTS); jobs 23870/23965 both
+# died at epoch-boundary worker respawns with "RuntimeError: received 0 items
+# of ancdata". The 'file_system' strategy shares via named /dev/shm files
+# instead, making that failure mode structurally impossible. Hard kills (not
+# clean Python exits) can leak shm files: check with `ls /dev/shm | grep torch_`.
+torch.multiprocessing.set_sharing_strategy('file_system')
 
 sys.path.insert(0, os.getcwd())  # official repo root on sys.path
 

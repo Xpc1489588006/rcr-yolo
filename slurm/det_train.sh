@@ -33,6 +33,9 @@
 #
 # After all three models finish, export + evaluate: slurm/det_predict.sh
 set -o pipefail
+# Raise the fd ceiling for torch DataLoader worker communication (the rtdetr
+# ancdata crashes); no-op when the hard limit is already lower.
+ulimit -n 65535 2>/dev/null || true
 
 PROJECT_ROOT="${SLURM_SUBMIT_DIR}"
 cd "$PROJECT_ROOT" || exit 1
@@ -172,11 +175,26 @@ if [ "$MODEL" = "rtdetr" ]; then
     cp cfg/det/rtdetr_r18_indoor/rtdetr_r18vd_indoor.yml \
         "$RTDETR_REPO/rtdetr_pytorch/configs/rtdetr/"
     cd "$RTDETR_REPO/rtdetr_pytorch" || exit 1
-    python "$PROJECT_ROOT/cfg/det/rtdetr_train.py" \
-        --config configs/rtdetr/rtdetr_r18vd_indoor.yml \
-        --seed "$SEED" --output-dir "$WORKDIR" --use-amp \
-        ${RESUME_FLAG:+"--resume" "$WORKDIR/last.pth"}
-    TRAIN_STATUS=$?
+    # Auto-retry: jobs 23870/23965 both died at an epoch-boundary worker respawn
+    # (fd-passing "received 0 items of ancdata", ~every 7-8 epochs). rtdetr_train.py
+    # now switches to the file_system sharing strategy (root fix); this wrapper
+    # additionally resumes any residual transient crash from the rolling
+    # checkpoint.pth so a 6-day run survives unattended instead of dying for the
+    # night. A truly fresh start requires deleting $WORKDIR/checkpoint.pth.
+    RT_ATTEMPTS="${RT_ATTEMPTS:-5}"
+    TRAIN_STATUS=1
+    for attempt in $(seq 1 "$RT_ATTEMPTS"); do
+        RESUME_ARGS=()
+        [ -f "$WORKDIR/checkpoint.pth" ] && RESUME_ARGS=(--resume "$WORKDIR/checkpoint.pth")
+        python "$PROJECT_ROOT/cfg/det/rtdetr_train.py" \
+            --config configs/rtdetr/rtdetr_r18vd_indoor.yml \
+            --seed "$SEED" --output-dir "$WORKDIR" --use-amp \
+            "${RESUME_ARGS[@]}"
+        TRAIN_STATUS=$?
+        [ "$TRAIN_STATUS" -eq 0 ] && break
+        echo "[$NAME] attempt $attempt/$RT_ATTEMPTS failed with exit code $TRAIN_STATUS"
+        sleep 60
+    done
 else
     # mmdet arm: epochs configurable for the smoke run, seed via cfg-options;
     # BATCH/ACCUM are injected only when set (empty array expands to nothing)
