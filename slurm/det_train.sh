@@ -81,6 +81,33 @@ source "$(conda info --base)/etc/profile.d/conda.sh" 2>/dev/null
 ENV_NAME="$([ "$MODEL" = "rtdetr" ] && echo det_rtdet || echo det_cmp)"
 conda activate "$ENV_NAME" 2>/dev/null || { echo "ERROR: conda env $ENV_NAME missing (run slurm/det_env_setup.sh / slurm/det_env_rtdet.sh)"; exit 3; }
 
+# Node gate: slurm can start this job on a node whose driver is mid-update
+# (control06 2026-12-04: NVML "Driver/library version mismatch", CUDA Error
+# 804, GPUs show as free). Poll CUDA readiness before touching the model so
+# the job parks here instead of crash-looping; training starts by itself once
+# the node is usable. Pair with `sbatch --requeue` to also survive the fix
+# reboot. CUDA_WAIT_TIMEOUT=0 disables the gate.
+CUDA_WAIT_TIMEOUT="${CUDA_WAIT_TIMEOUT:-24}"
+if [ "$CUDA_WAIT_TIMEOUT" -gt 0 ] 2>/dev/null; then
+    waited=0
+    until python -c "import torch; exit(0 if torch.cuda.is_available() else 1)" 2>/dev/null; do
+        if [ "$waited" -ge $((CUDA_WAIT_TIMEOUT * 3600)) ]; then
+            echo "ERROR: CUDA still unavailable after ${CUDA_WAIT_TIMEOUT}h on $(hostname) (driver not fixed?), giving up"
+            exit 7
+        fi
+        if [ "$waited" -eq 0 ]; then
+            echo "[$NAME] CUDA unavailable on $(hostname); parking up to ${CUDA_WAIT_TIMEOUT}h until the driver works..."
+        elif [ $((waited % 3600)) -eq 0 ]; then
+            echo "[$NAME] still parked on $(hostname), $((waited / 3600))h..."
+        fi
+        sleep 300
+        waited=$((waited + 300))
+    done
+    if [ "$waited" -gt 0 ]; then
+        echo "[$NAME] CUDA available again after $((waited / 60)) min; starting training"
+    fi
+fi
+
 if [ ! -f "$DATA" ]; then
     echo "ERROR: data yaml not found: $DATA"
     exit 1
