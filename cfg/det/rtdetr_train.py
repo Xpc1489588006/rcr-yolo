@@ -23,14 +23,27 @@ import sys
 
 import numpy as np
 import torch
+import torch.utils.data as _torch_data
 
-# Cluster fix: torch's default 'file_descriptor' sharing strategy passes every
-# worker->main tensor over a unix-socket fd (SCM_RIGHTS); jobs 23870/23965 both
-# died at epoch-boundary worker respawns with "RuntimeError: received 0 items
-# of ancdata". The 'file_system' strategy shares via named /dev/shm files
-# instead, making that failure mode structurally impossible. Hard kills (not
-# clean Python exits) can leak shm files: check with `ls /dev/shm | grep torch_`.
-torch.multiprocessing.set_sharing_strategy('file_system')
+# Cluster fix: the recurring "RuntimeError: received 0 items of ancdata" strikes
+# at epoch-boundary worker respawns (jobs 23870/23965, every ~7-8 epochs). The
+# 'file_system' sharing strategy was tried first and is NOT viable here: this
+# node's /dev/shm is 64MB, so workers die instantly on ENOSPC (job 24031 burned
+# all retries before the first iteration). Instead: persistent workers -- fork
+# once at the first epoch, never respawn. (Differential evidence: the mmdet
+# frcnn arm sets persistent_workers=True and ran 131 epochs with zero loader
+# faults.) RT-DETR's yaml-driven create() drops keyword-only DataLoader
+# kwargs, so default it here instead.
+_orig_dl_init = _torch_data.DataLoader.__init__
+
+
+def _persistent_dl_init(self, *args, **kwargs):
+    if kwargs.get("num_workers", 0) and "persistent_workers" not in kwargs:
+        kwargs["persistent_workers"] = True
+    _orig_dl_init(self, *args, **kwargs)
+
+
+_torch_data.DataLoader.__init__ = _persistent_dl_init
 
 sys.path.insert(0, os.getcwd())  # official repo root on sys.path
 

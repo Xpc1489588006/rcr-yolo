@@ -177,11 +177,12 @@ if [ "$MODEL" = "rtdetr" ]; then
     cd "$RTDETR_REPO/rtdetr_pytorch" || exit 1
     # Auto-retry: jobs 23870/23965 both died at an epoch-boundary worker respawn
     # (fd-passing "received 0 items of ancdata", ~every 7-8 epochs). rtdetr_train.py
-    # now switches to the file_system sharing strategy (root fix); this wrapper
+    # now defaults DataLoaders to persistent_workers (root fix; the file_system
+    # sharing strategy is NOT viable here -- /dev/shm is only 64MB); this wrapper
     # additionally resumes any residual transient crash from the rolling
     # checkpoint.pth so a 6-day run survives unattended instead of dying for the
     # night. A truly fresh start requires deleting $WORKDIR/checkpoint.pth.
-    RT_ATTEMPTS="${RT_ATTEMPTS:-5}"
+    RT_ATTEMPTS="${RT_ATTEMPTS:-30}"
     TRAIN_STATUS=1
     for attempt in $(seq 1 "$RT_ATTEMPTS"); do
         RESUME_ARGS=()
