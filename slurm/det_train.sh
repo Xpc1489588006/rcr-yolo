@@ -230,15 +230,31 @@ else
     [ -n "$BATCH" ] && EXTRA_OPTS+=("train_dataloader.batch_size=$BATCH")
     [ -n "$ACCUM" ] && EXTRA_OPTS+=("optim_wrapper.accumulative_counts=$ACCUM")
     # pip-installed mmdet ships its trainer under mmdet/.mim/tools and exposes
-    # it through the mim CLI; there is no `mmdet` console script
-    mim train mmdet "$CFG" \
-        --work-dir "$WORKDIR" $RESUME_FLAG \
-        --cfg-options train_cfg.max_epochs="$MAX_EPOCHS" \
-                      param_scheduler.1.T_max="$MAX_EPOCHS" \
-                      param_scheduler.1.end="$MAX_EPOCHS" \
-                      randomness.seed="$SEED" \
-                      "${EXTRA_OPTS[@]}"
-    TRAIN_STATUS=$?
+    # it through the mim CLI; there is no `mmdet` console script.
+    # Same retry harness as the rtdetr arm: the shared /data filesystem threw
+    # OSError 5 (EIO) mid-write at epoch 286 of the s0 run (job 24266), so a
+    # transient storage hiccup must resume from the last epoch_N.pth instead
+    # of ending the job. --resume is re-armed automatically once a checkpoint
+    # exists, so a retry heals even when the job was submitted without RESUME=1.
+    MM_ATTEMPTS="${MM_ATTEMPTS:-10}"
+    TRAIN_STATUS=1
+    for attempt in $(seq 1 "$MM_ATTEMPTS"); do
+        if [ -z "$RESUME_FLAG" ] && ls "$WORKDIR"/epoch_*.pth >/dev/null 2>&1; then
+            RESUME_FLAG="--resume"
+            echo "[$NAME] checkpoint found in work dir, re-arming --resume"
+        fi
+        mim train mmdet "$CFG" \
+            --work-dir "$WORKDIR" $RESUME_FLAG \
+            --cfg-options train_cfg.max_epochs="$MAX_EPOCHS" \
+                          param_scheduler.1.T_max="$MAX_EPOCHS" \
+                          param_scheduler.1.end="$MAX_EPOCHS" \
+                          randomness.seed="$SEED" \
+                          "${EXTRA_OPTS[@]}"
+        TRAIN_STATUS=$?
+        [ "$TRAIN_STATUS" -eq 0 ] && break
+        echo "[$NAME] attempt $attempt/$MM_ATTEMPTS failed with exit code $TRAIN_STATUS"
+        sleep 120
+    done
 fi
 
 if [ "$TRAIN_STATUS" -eq 0 ]; then
