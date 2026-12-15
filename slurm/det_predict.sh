@@ -79,9 +79,14 @@ else
     [ -n "$CKPT" ] || CKPT="$WORKDIR/epoch_300.pth"
     echo "[$NAME] evaluating checkpoint: $CKPT"
     RAW="$WORKDIR/preds.bbox.json"
-    # mim is the entry point for pip-installed mmdet (no `mmdet` console script)
-    mim test mmdet "$CFG" "$CKPT" \
-        --work-dir "$WORKDIR" \
+    # pip-installed mmdet ships its test tool under mmdet/.mim/tools (no
+    # `mmdet` console script). Call it directly: `mim test mmdet CFG CKPT`
+    # dropped the checkpoint positional in this mim version (job 25110 hit
+    # "You must specify the checkpoint path"), whereas mim train/test only
+    # spawn this very script with the same arguments.
+    MMDET_TOOLS="$(python -c 'import mmdet, os; print(os.path.join(os.path.dirname(mmdet.__file__), ".mim", "tools"))')"
+    python "$MMDET_TOOLS/test.py" "$CFG" "$CKPT" \
+        --work-dir "$WORKDIR" --launcher none \
         --cfg-options test_dataloader.dataset.ann_file="annotations/val.json" \
                       test_dataloader.dataset.data_root="$DATA_ROOT/" \
                       test_evaluator.ann_file="$DATA_ROOT/annotations/val.json" \

@@ -37,19 +37,22 @@ def main():
 
     dist.init_distributed()
 
-    cfg = YAMLConfig(args.config)
-    solver = TASKS[cfg.yaml_cfg["task"]](cfg)
-
     ckpt = torch.load(args.checkpoint, map_location="cpu")
-    if solver.ema is not None and ckpt.get("ema"):
-        solver.ema.load_state_dict(ckpt["ema"])
-        print("[rtdetr_export] loaded EMA weights")
-    else:
-        solver.model.load_state_dict(ckpt["model"])
-        print("[rtdetr_export] loaded raw model weights")
+    use_ema = "ema" in ckpt
+    del ckpt
+    # BaseSolver.__init__ only stores cfg; model/ema/postprocessor are created
+    # by setup(), which train()/eval() call. Go through eval() -- the official
+    # validation path: it builds the val loader and, because cfg.resume is set,
+    # runs solver.resume() -> load_state_dict() picks up the EMA weights when
+    # the checkpoint carries them, else the raw model. (Job 25109 died touching
+    # solver.ema on a solver that had never been set up.)
+    cfg = YAMLConfig(args.config, resume=args.checkpoint)
+    solver = TASKS[cfg.yaml_cfg["task"]](cfg)
+    solver.eval()
 
     # same substitution as the official solver.val(): EMA shadow weights win
-    model = solver.ema.module if solver.ema is not None else solver.model
+    model = solver.ema.module if (use_ema and solver.ema is not None) else solver.model
+    print(f"[rtdetr_export] using {'EMA' if model is not solver.model else 'raw model'} weights")
     model.eval().to(args.device)
     postprocessor = solver.postprocessor.to(args.device)
 
