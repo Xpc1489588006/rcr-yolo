@@ -59,7 +59,10 @@ def main():
     results = []
     n_imgs = 0
     for inputs, targets in solver.val_dataloader:
-        inputs = torch.stack(inputs).to(args.device)
+        # the val loader yields an already-batched tensor; the official
+        # det_engine.evaluate() does this same plain .to(device). (Job 25115
+        # died in torch.stack() here: the input was a Tensor, not a list.)
+        inputs = inputs.to(args.device)
         orig_sizes = torch.stack([t["orig_size"] for t in targets]).to(args.device)
         with torch.no_grad():
             outputs = model(inputs)
