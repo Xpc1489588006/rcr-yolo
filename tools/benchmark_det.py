@@ -97,14 +97,18 @@ def load_rtdetr(config, checkpoint, device_str, imgsz):
     from src.core import YAMLConfig
     from src.solver import TASKS
 
-    cfg = YAMLConfig(config)
+    cfg = YAMLConfig(config, resume=checkpoint)
     solver = TASKS[cfg.yaml_cfg["task"]](cfg)
     ckpt = torch.load(checkpoint, map_location="cpu")
-    if solver.ema is not None and ckpt.get("ema"):
-        solver.ema.load_state_dict(ckpt["ema"])
+    use_ema = "ema" in ckpt
+    del ckpt
+    # BaseSolver.__init__ only stores cfg; eval() runs setup() (creates model /
+    # ema) and, with cfg.resume set, loads the weights -- same path as
+    # cfg/det/rtdetr_export.py, so the benchmarked weights are the evaluated ones.
+    solver.eval()
+    if use_ema and solver.ema is not None:
         model = solver.ema.module
     else:
-        solver.model.load_state_dict(ckpt["model"])
         model = solver.model
     model.eval().to(device_str)
 
