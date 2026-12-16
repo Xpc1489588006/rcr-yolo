@@ -30,6 +30,12 @@ export PYTHONPATH="$PROJECT_ROOT${PYTHONPATH:+:$PYTHONPATH}"
 MODEL="${MODEL:-frcnn}"
 SEED="${SLURM_ARRAY_TASK_ID:-0}"
 NAME="${MODEL}-s${SEED}"
+# mirror det_train.sh: short-trial work dirs carry an -eN suffix (the frcnn
+# SCHED=step1x run lives in runs/det/frcnn-s0-e12; export with MAX_EPOCHS=12)
+MAX_EPOCHS="${MAX_EPOCHS:-300}"
+if [ "$MAX_EPOCHS" != "300" ]; then
+    NAME="${NAME}-e${MAX_EPOCHS}"
+fi
 PROJECT="${PROJECT_ROOT}/runs/det"
 WORKDIR="$PROJECT/$NAME"
 DATA="${DATA:-datasets/coco_indoor/coco_indoor.yaml}"
@@ -76,7 +82,7 @@ if [ "$MODEL" = "rtdetr" ]; then
     cd "$PROJECT_ROOT"
 else
     CKPT=$(ls -t "$WORKDIR"/best_coco_bbox_mAP_epoch_*.pth 2>/dev/null | head -1)
-    [ -n "$CKPT" ] || CKPT="$WORKDIR/epoch_300.pth"
+    [ -n "$CKPT" ] || CKPT="$WORKDIR/epoch_${MAX_EPOCHS}.pth"
     echo "[$NAME] evaluating checkpoint: $CKPT"
     RAW="$WORKDIR/preds.bbox.json"
     # pip-installed mmdet ships its test tool under mmdet/.mim/tools (no

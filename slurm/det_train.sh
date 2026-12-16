@@ -24,6 +24,9 @@
 #   sbatch -p p3 -w control03 --gres=gpu:NVIDIA_A40:1 --cpus-per-task=8 \
 #     --mem=64G --time=02:00:00 --array=0 \
 #     --export=ALL,MODEL=frcnn,MAX_EPOCHS=1 slurm/det_train.sh
+#   SCHED=step1x        frcnn only: mmdet's native 1x recipe (12 epochs, step LR
+#                       x0.1 at [8, 11]) as the native-length reference for the
+#                       300-epoch cosine run -> runs/det/frcnn-s0-e12
 #
 # Full runs (s0 first; add seeds after sanity-checking):
 #   sbatch -p p3 -w control03 --gres=gpu:NVIDIA_A40:1 --array=0 \
@@ -54,6 +57,10 @@ RTDETR_REPO="${RTDETR_REPO:-$HOME/src/RT-DETR}"
 # torchvision>=0.19 ('datapoints'), incompatible with the torch 2.1 /
 # torchvision 0.16 / mmcv 2.1.0 stack; the 2024 code is the R18 paper recipe.
 RTDETR_REF="${RTDETR_REF:-}"
+# SCHED=step1x (frcnn only) runs mmdet's native 1x recipe: 12 epochs, step LR.
+if [ "${SCHED:-cosine}" = "step1x" ] && [ -z "${MAX_EPOCHS:-}" ]; then
+    MAX_EPOCHS=12
+fi
 MAX_EPOCHS="${MAX_EPOCHS:-300}"   # 1 for the smoke test
 export MAX_EPOCHS  # rtdetr_train.py overrides the official YAML's epoches
 # Short trials must not write a completion sentinel into a formal run.
@@ -69,7 +76,7 @@ echo "============================================"
 echo "GPU:   $(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null || scontrol show job "$SLURM_JOB_ID" | grep -o 'gres=[^ ]*')"
 echo "Job:   ${SLURM_JOB_ID} (array ${SEED})"
 echo "Data:  ${DATA}"
-echo "Batch: ${BATCH:-config default}  Accum: ${ACCUM:-off}  MaxEpochs: ${MAX_EPOCHS}"
+echo "Batch: ${BATCH:-config default}  Accum: ${ACCUM:-off}  MaxEpochs: ${MAX_EPOCHS}  Sched: ${SCHED:-cosine}"
 echo "Start: $(date '+%Y-%m-%d %H:%M:%S')"
 echo "============================================"
 
@@ -164,6 +171,10 @@ fcos)   CFG="cfg/det/fcos_r50_fpn_indoor.py" ;;
 rtdetr) ;;
 *) echo "ERROR: MODEL must be frcnn|fcos|rtdetr (got $MODEL)"; exit 2 ;;
 esac
+if [ "${SCHED:-cosine}" = "step1x" ]; then
+    [ "$MODEL" = "frcnn" ] || { echo "ERROR: SCHED=step1x only supports MODEL=frcnn (got $MODEL)"; exit 2; }
+    CFG="cfg/det/faster_rcnn_r50_fpn_indoor_1x.py"
+fi
 
 if [ "$MODEL" = "rtdetr" ]; then
     # stage our yml into the official repo (placeholders -> absolute paths).
@@ -237,6 +248,11 @@ else
     # of ending the job. --resume is re-armed automatically once a checkpoint
     # exists, so a retry heals even when the job was submitted without RESUME=1.
     MM_ATTEMPTS="${MM_ATTEMPTS:-10}"
+    # the 1x config's MultiStepLR has no T_max; only the cosine recipe does
+    SCHED_OPTS=(train_cfg.max_epochs="$MAX_EPOCHS" param_scheduler.1.T_max="$MAX_EPOCHS" param_scheduler.1.end="$MAX_EPOCHS")
+    if [ "${SCHED:-cosine}" = "step1x" ]; then
+        SCHED_OPTS=(train_cfg.max_epochs="$MAX_EPOCHS" param_scheduler.1.end="$MAX_EPOCHS")
+    fi
     TRAIN_STATUS=1
     for attempt in $(seq 1 "$MM_ATTEMPTS"); do
         if [ -z "$RESUME_FLAG" ] && ls "$WORKDIR"/epoch_*.pth >/dev/null 2>&1; then
@@ -245,9 +261,7 @@ else
         fi
         mim train mmdet "$CFG" \
             --work-dir "$WORKDIR" $RESUME_FLAG \
-            --cfg-options train_cfg.max_epochs="$MAX_EPOCHS" \
-                          param_scheduler.1.T_max="$MAX_EPOCHS" \
-                          param_scheduler.1.end="$MAX_EPOCHS" \
+            --cfg-options "${SCHED_OPTS[@]}" \
                           randomness.seed="$SEED" \
                           "${EXTRA_OPTS[@]}"
         TRAIN_STATUS=$?
