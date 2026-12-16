@@ -13,6 +13,15 @@ run its own work dir (runs/det/frcnn-s0-e12), so the formal 300-epoch run is
 untouched.
 """
 
+# Same read_base() block as the base config. mmengine classifies a config that
+# uses read_base() (or non-builtin imports) as a "lazy import" config and
+# rejects inheritance chains of mixed types ("The configuration file type in
+# the inheritance chain must match ..." -- job 25184 died on exactly this),
+# so the 1x sub-config has to be lazy too. The names re-exported here are the
+# very same values the base already inherits.
+with read_base():
+    from .base_indoor import data_root, classes, num_classes
+
 _base_ = ['./faster_rcnn_r50_fpn_indoor.py']
 
 # also enforced through --cfg-options (MAX_EPOCHS); kept here so the file is
